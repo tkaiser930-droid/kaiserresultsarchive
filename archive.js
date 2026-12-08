@@ -339,9 +339,9 @@ function numberPlate(record) {
   return `<span class="race-number" style="--number-color:${esc(background)};--number-ink:${esc(ink)}" aria-label="Racing number ${esc(number)}">${flag ? `${flag} ` : ""}${esc(number)}</span>`;
 }
 
-// Build the profile plate from the athlete's most recently recorded scoring snapshot.
-// Keep the profile's displayed number and series identity, while taking the title/leader
-// flags and saved plate colors from the latest result exactly as the original site does.
+// Rebuild the scoring-time snapshot used by the original site's athlete-history table.
+// Each history row uses the champion/points-leader state and saved plate colors from
+// that result, so the newest result at the top of the table reflects the latest status.
 function athletePlateSnapshotFromRecord(athlete, record) {
   if (!record) return { ...athlete };
   return {
@@ -356,17 +356,110 @@ function athletePlateSnapshotFromRecord(athlete, record) {
   };
 }
 
-function athleteProfileNumberPlateHTML(athlete, mostRecentResult) {
-  const snapshot = athletePlateSnapshotFromRecord(athlete, mostRecentResult);
+// The profile heading keeps the athlete's normal, current class plate. Recent
+// scoring-time champion/leader styles belong in the athlete-history Number column.
+function athleteProfileNumberPlateHTML(athlete) {
+  return numberPlate({
+    ...athlete,
+    riderNumber: clean(athlete.number),
+    division: clean(athlete.class || athlete.primarySeries),
+    riderClass: clean(athlete.class || athlete.primarySeries),
+    series: clean(athlete.primarySeries || seriesForDivision(athlete.class)),
+    manufacturer: clean(athlete.manufacturer),
+    nationality: clean(athlete.nationality)
+  });
+}
+
+function athleteHistoryNumberPlateHTML(athlete, result) {
+  const snapshot = athletePlateSnapshotFromRecord(athlete, result);
   return numberPlate({
     ...snapshot,
-    riderNumber: clean(athlete.number) || clean(mostRecentResult?.riderNumber),
-    division: clean(athlete.primarySeries || athlete.class || mostRecentResult?.division || mostRecentResult?.riderClass),
-    riderClass: clean(athlete.class || mostRecentResult?.riderClass),
-    series: clean(athlete.primarySeries || athlete.class || mostRecentResult?.series),
-    manufacturer: clean(athlete.manufacturer || mostRecentResult?.manufacturer),
-    nationality: clean(athlete.nationality || mostRecentResult?.nationality)
+    ...result,
+    riderNumber: clean(result?.riderNumber) || clean(athlete.number),
+    division: clean(result?.division || result?.riderClass || athlete.primarySeries || athlete.class),
+    riderClass: clean(result?.riderClass || result?.division || athlete.class || athlete.primarySeries),
+    series: clean(result?.series || seriesForDivision(result?.division || result?.riderClass || athlete.class)),
+    manufacturer: clean(result?.manufacturer || athlete.manufacturer),
+    nationality: clean(result?.nationality || athlete.nationality),
+    riderRaceTeam: clean(result?.riderRaceTeam || athlete.raceTeam || athlete.riderRaceTeam)
   });
+}
+
+/* Country and regional flag data copied from the original Kaiser Family Fantasy site. */
+const ARCHIVE_COUNTRIES=[["AF","Afghanistan"],["AL","Albania"],["DZ","Algeria"],["AS","American Samoa"],["AD","Andorra"],["AO","Angola"],["AI","Anguilla"],["AQ","Antarctica"],["AG","Antigua and Barbuda"],["AR","Argentina"],["AM","Armenia"],["AW","Aruba"],["AU","Australia"],["AT","Austria"],["AZ","Azerbaijan"],["BS","Bahamas"],["BH","Bahrain"],["BD","Bangladesh"],["BB","Barbados"],["BY","Belarus"],["BE","Belgium"],["BZ","Belize"],["BJ","Benin"],["BM","Bermuda"],["BT","Bhutan"],["BO","Bolivia, Plurinational State of"],["BQ","Bonaire, Sint Eustatius and Saba"],["BA","Bosnia and Herzegovina"],["BW","Botswana"],["BV","Bouvet Island"],["BR","Brazil"],["IO","British Indian Ocean Territory"],["BN","Brunei Darussalam"],["BG","Bulgaria"],["BF","Burkina Faso"],["BI","Burundi"],["CV","Cabo Verde"],["KH","Cambodia"],["CM","Cameroon"],["CA","Canada"],["KY","Cayman Islands"],["CF","Central African Republic"],["TD","Chad"],["CL","Chile"],["CN","China"],["CX","Christmas Island"],["CC","Cocos (Keeling) Islands"],["CO","Colombia"],["KM","Comoros"],["CG","Congo"],["CD","Congo, The Democratic Republic of the"],["CK","Cook Islands"],["CR","Costa Rica"],["HR","Croatia"],["CU","Cuba"],["CW","Curaçao"],["CY","Cyprus"],["CZ","Czechia"],["CI","Côte d'Ivoire"],["DK","Denmark"],["DJ","Djibouti"],["DM","Dominica"],["DO","Dominican Republic"],["EC","Ecuador"],["EG","Egypt"],["SV","El Salvador"],["GQ","Equatorial Guinea"],["ER","Eritrea"],["EE","Estonia"],["SZ","Eswatini"],["ET","Ethiopia"],["FK","Falkland Islands (Malvinas)"],["FO","Faroe Islands"],["FJ","Fiji"],["FI","Finland"],["FR","France"],["GF","French Guiana"],["PF","French Polynesia"],["TF","French Southern Territories"],["GA","Gabon"],["GM","Gambia"],["GE","Georgia"],["DE","Germany"],["GH","Ghana"],["GI","Gibraltar"],["GR","Greece"],["GL","Greenland"],["GD","Grenada"],["GP","Guadeloupe"],["GU","Guam"],["GT","Guatemala"],["GG","Guernsey"],["GN","Guinea"],["GW","Guinea-Bissau"],["GY","Guyana"],["HT","Haiti"],["HM","Heard Island and McDonald Islands"],["VA","Holy See (Vatican City State)"],["HN","Honduras"],["HK","Hong Kong"],["HU","Hungary"],["IS","Iceland"],["IN","India"],["ID","Indonesia"],["IR","Iran, Islamic Republic of"],["IQ","Iraq"],["IE","Ireland"],["IM","Isle of Man"],["IL","Israel"],["IT","Italy"],["JM","Jamaica"],["JP","Japan"],["JE","Jersey"],["JO","Jordan"],["KZ","Kazakhstan"],["KE","Kenya"],["KI","Kiribati"],["KP","Korea, Democratic People's Republic of"],["KR","Korea, Republic of"],["KW","Kuwait"],["KG","Kyrgyzstan"],["LA","Lao People's Democratic Republic"],["LV","Latvia"],["LB","Lebanon"],["LS","Lesotho"],["LR","Liberia"],["LY","Libya"],["LI","Liechtenstein"],["LT","Lithuania"],["LU","Luxembourg"],["MO","Macao"],["MG","Madagascar"],["MW","Malawi"],["MY","Malaysia"],["MV","Maldives"],["ML","Mali"],["MT","Malta"],["MH","Marshall Islands"],["MQ","Martinique"],["MR","Mauritania"],["MU","Mauritius"],["YT","Mayotte"],["MX","Mexico"],["FM","Micronesia, Federated States of"],["MD","Moldova, Republic of"],["MC","Monaco"],["MN","Mongolia"],["ME","Montenegro"],["MS","Montserrat"],["MA","Morocco"],["MZ","Mozambique"],["MM","Myanmar"],["NA","Namibia"],["NR","Nauru"],["NP","Nepal"],["NL","Netherlands"],["NC","New Caledonia"],["NZ","New Zealand"],["NI","Nicaragua"],["NE","Niger"],["NG","Nigeria"],["NU","Niue"],["NF","Norfolk Island"],["MK","North Macedonia"],["MP","Northern Mariana Islands"],["NO","Norway"],["OM","Oman"],["PK","Pakistan"],["PW","Palau"],["PS","Palestine, State of"],["PA","Panama"],["PG","Papua New Guinea"],["PY","Paraguay"],["PE","Peru"],["PH","Philippines"],["PN","Pitcairn"],["PL","Poland"],["PT","Portugal"],["PR","Puerto Rico"],["QA","Qatar"],["RO","Romania"],["RU","Russian Federation"],["RW","Rwanda"],["RE","Réunion"],["BL","Saint Barthélemy"],["SH","Saint Helena, Ascension and Tristan da Cunha"],["KN","Saint Kitts and Nevis"],["LC","Saint Lucia"],["MF","Saint Martin (French part)"],["PM","Saint Pierre and Miquelon"],["VC","Saint Vincent and the Grenadines"],["WS","Samoa"],["SM","San Marino"],["ST","Sao Tome and Principe"],["SA","Saudi Arabia"],["SN","Senegal"],["RS","Serbia"],["SC","Seychelles"],["SL","Sierra Leone"],["SG","Singapore"],["SX","Sint Maarten (Dutch part)"],["SK","Slovakia"],["SI","Slovenia"],["SB","Solomon Islands"],["SO","Somalia"],["ZA","South Africa"],["GS","South Georgia and the South Sandwich Islands"],["SS","South Sudan"],["ES","Spain"],["LK","Sri Lanka"],["SD","Sudan"],["SR","Suriname"],["SJ","Svalbard and Jan Mayen"],["SE","Sweden"],["CH","Switzerland"],["SY","Syrian Arab Republic"],["TW","Taiwan, Province of China"],["TJ","Tajikistan"],["TZ","Tanzania, United Republic of"],["TH","Thailand"],["TL","Timor-Leste"],["TG","Togo"],["TK","Tokelau"],["TO","Tonga"],["TT","Trinidad and Tobago"],["TN","Tunisia"],["TM","Turkmenistan"],["TC","Turks and Caicos Islands"],["TV","Tuvalu"],["TR","Türkiye"],["UG","Uganda"],["UA","Ukraine"],["AE","United Arab Emirates"],["GB","United Kingdom"],["US","United States"],["UM","United States Minor Outlying Islands"],["UY","Uruguay"],["UZ","Uzbekistan"],["VU","Vanuatu"],["VE","Venezuela, Bolivarian Republic of"],["VN","Viet Nam"],["VG","Virgin Islands, British"],["VI","Virgin Islands, U.S."],["WF","Wallis and Futuna"],["EH","Western Sahara"],["YE","Yemen"],["ZM","Zambia"],["ZW","Zimbabwe"],["AX","Åland Islands"]];
+const ARCHIVE_COUNTRY_CODE_BY_NAME = new Map(ARCHIVE_COUNTRIES.map(([code, name]) => [norm(name), code]));
+const ARCHIVE_SUBDIVISION_FLAG_ALIASES={"AR-BA":"AR-B","AR-CABA":"AR-C","AR-RNE":"AR-R","AZ-BAK":"AZ-BA","HU-01":"HU-BU"};
+// Use direct image references for regions where generated CSS selectors were unreliable
+// or where an official/de-facto regional emblem is the best documented visual.
+// The saved country and sub-region codes remain unchanged.;
+const ARCHIVE_SUBDIVISION_FLAG_IMAGE_URLS={
+ "US-FL":"https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Florida.svg",
+ "ES-CT":"https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Catalonia.svg",
+ "DE-TH":"https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Thuringia_%28state%29.svg",
+ "AU-VIC":"https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Victoria_%28Australia%29.svg",
+ "US-OR":"https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Oregon.svg",
+ "US-MI":"https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Michigan.svg",
+ "MX-JAL":"https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Jalisco.svg",
+ "BE-VLI":"https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Limburg_%28Belgium%29.svg",
+ "US-TN":"https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Tennessee.svg",
+ // Emilia-Romagna's commonly used de-facto regional flag; the region has no flag regulation.
+ "IT-EMR":"https://upload.wikimedia.org/wikipedia/commons/7/77/Flag_of_Emilia-Romagna_%28de_facto%29.svg",
+ // Hawke's Bay: original, simplified heraldic flag interpretation based on the black-and-white provincial colours and gold hawk described by Hastings District Council.
+ "NZ-HKB":"assets/flags/nz-hkb-gold-hawk.svg",
+ // Earlier documented flag design for Mecca; newer province variations are reported but lack a stable direct flag file.
+ "SA-02":"https://upload.wikimedia.org/wikipedia/commons/9/92/Flag_of_Mecca.svg",
+ // Shanghai's officially recognized city emblem, shown on white (rather than mislabelled as an official flag).
+ "CN-SH":"https://english.shanghai.gov.cn/cmsres/38/38634fda91364cdeaa9d6c1cc4e68442/01b2fa883e6f876c2f372fb261c5d86e.jpg",
+ // FOTW documents the Antalya provincial flag as white with the Governorate emblem.
+ "TR-03":"assets/flags/tr-03-afyonkarahisar-governorate.svg",
+ "TR-07":"assets/flags/tr-07-antalya-governorate.svg",
+ // FOTW documents the Istanbul provincial flag as white with the Governorate emblem.
+ "TR-34":"https://images.seeklogo.com/logo-png/44/1/t-c-istanbul-valiligi-logo-png_seeklogo-449973.png"
+};
+const ARCHIVE_SUBDIVISION_FLAG_LABEL_OVERRIDES={
+ "NZ-HKB":"Hawke's Bay black-and-white flag with gold hawk (stylized regional design)",
+ "IT-EMR":"Emilia-Romagna de-facto regional flag",
+ "SA-02":"Earlier documented flag of Mecca (city design)",
+ "CN-SH":"Shanghai official city emblem (not a permanent city flag)",
+ "TR-03":"Afyonkarahisar provincial flag with Governorate emblem",
+ "TR-07":"Antalya provincial flag with Governorate emblem",
+ "TR-34":"Istanbul Governorate emblem used on its provincial flag"
+};
+// These saved sub-regions do not have a sufficiently reliable standalone flag or emblem asset.;
+const ARCHIVE_SUBDIVISION_FLAGS_UNAVAILABLE=new Set(["MC-MC","QA-ZA","SG-01"]);
+function archiveCountryCode(value) {
+  const raw = clean(value);
+  if (!raw) return '';
+  const upper = raw.toUpperCase();
+  if (ARCHIVE_COUNTRIES.some(([code]) => code === upper)) return upper;
+  return ARCHIVE_COUNTRY_CODE_BY_NAME.get(norm(raw)) || '';
+}
+function archiveFlagEmoji(value) {
+  const code = archiveCountryCode(value);
+  if (!/^[A-Z]{2}$/.test(code)) return '';
+  return String.fromCodePoint(...[...code].map(character => 0x1F1E6 + character.charCodeAt(0) - 65));
+}
+function archiveSubdivisionFlagCode(country, region = '') {
+  const parent = archiveCountryCode(country);
+  const raw = clean(region).toUpperCase().replace(/\s+/g, '');
+  if (!parent || !raw) return '';
+  const full = raw.startsWith(parent + '-') ? raw : parent + '-' + raw;
+  return ARCHIVE_SUBDIVISION_FLAG_ALIASES[full] || full;
+}
+function archiveSubdivisionFlagHTML(country, region = '') {
+  const code = archiveSubdivisionFlagCode(country, region);
+  if (!code || ARCHIVE_SUBDIVISION_FLAGS_UNAVAILABLE.has(code)) return '';
+  const label = ARCHIVE_SUBDIVISION_FLAG_LABEL_OVERRIDES[code] || 'Regional flag';
+  const image = ARCHIVE_SUBDIVISION_FLAG_IMAGE_URLS[code];
+  if (image) {
+    return '<span class="subdivision-flag fi subdivision-flag-custom" style="background-image:url(\'' + esc(image) + '\')" role="img" aria-label="' + esc(label) + '" title="' + esc(label) + '" data-subdivision-code="' + esc(code) + '"></span>';
+  }
+  return '<span class="subdivision-flag fi fi-' + esc(code.toLowerCase()) + '" role="img" aria-label="Regional flag" title="Regional flag" data-subdivision-code="' + esc(code) + '"></span>';
+}
+function athleteFlagPairHTML(country, region = '') {
+  const flag = archiveFlagEmoji(country);
+  const detail = [clean(country), clean(region)].filter(Boolean).join(' · ') || 'Nationality not set';
+  return '<span class="athlete-flag-pair" title="' + esc(detail) + '" aria-label="' + esc(detail) + '"><span class="country-flag-symbol">' + flag + '</span>' + archiveSubdivisionFlagHTML(country, region) + '</span>';
 }
 
 function nationalityFlag(code) {
@@ -594,6 +687,79 @@ function athleteSeriesList(athlete) {
   return [...new Set([clean(athlete.primarySeries || athlete.class), ...(Array.isArray(athlete.secondarySeries) ? athlete.secondarySeries : [])].filter(Boolean))];
 }
 
+// Match the source site's category-specific number behavior: a secondary class
+// uses its saved secondaryNumbers entry, while the primary class keeps number.
+function athleteNumberForClass(athlete, className = "") {
+  const requested = clean(className);
+  const primary = clean(athlete?.primarySeries || athlete?.class);
+  const main = clean(athlete?.number ?? athlete?.riderNumber ?? "");
+  if (!requested || norm(requested) === norm(primary)) return main;
+  const map = athlete?.secondaryNumbers && typeof athlete.secondaryNumbers === "object" && !Array.isArray(athlete.secondaryNumbers)
+    ? athlete.secondaryNumbers
+    : {};
+  const requestedKey = Object.keys(map).find(value => norm(value) === norm(requested));
+  if (requestedKey && clean(map[requestedKey])) return clean(map[requestedKey]);
+  const aliases = {
+    mxonmxgp: ["MXGP", "MXON MXGP"],
+    mxonmx2: ["MX2", "MXON MX2"],
+    mxonopen: ["Open", "MXON Open"]
+  };
+  const aliasKeys = aliases[norm(requested)] || [];
+  const aliasKey = Object.keys(map).find(value => aliasKeys.some(alias => norm(alias) === norm(value)));
+  return aliasKey && clean(map[aliasKey]) ? clean(map[aliasKey]) : main;
+}
+
+function athleteClassForDisplay(athlete, selectedClass = "") {
+  const available = athleteSeriesList(athlete);
+  if (selectedClass && available.some(value => norm(value) === norm(selectedClass))) return clean(selectedClass);
+  return clean(athlete?.primarySeries || athlete?.class);
+}
+
+// Build independent totals for every rider/class pair. The athlete directory
+// uses the selected filter's class, or each athlete's primary class when the
+// filter is set to All series. Points from other classes never leak into rank.
+function athleteClassScoreIndex(scores, athletes) {
+  const byId = new Map();
+  const byName = new Map();
+  const athletesById = new Map();
+  const athletesByName = new Map();
+  for (const athlete of athletes || []) {
+    if (athlete?.id) athletesById.set(String(athlete.id), athlete);
+    if (athlete?.name) athletesByName.set(norm(athlete.name), athlete);
+  }
+  for (const record of scores || []) {
+    const riderId = clean(record.riderId);
+    const name = norm(record.riderName || record.athleteName);
+    const athlete = (riderId && athletesById.get(riderId)) || (name && athletesByName.get(name));
+    const division = clean(record.division || record.riderClass || record.athleteClass || record.class || athlete?.primarySeries || athlete?.class);
+    if (!division) continue;
+    const classKey = norm(division);
+    const score = Number(record.points || 0);
+    const safeScore = Number.isFinite(score) ? score : 0;
+    if (riderId) {
+      const key = `${riderId}|${classKey}`;
+      byId.set(key, (byId.get(key) || 0) + safeScore);
+    }
+    if (name) {
+      const key = `${name}|${classKey}`;
+      byName.set(key, (byName.get(key) || 0) + safeScore);
+    }
+  }
+  return { byId, byName };
+}
+
+function athleteSeasonClassScore(athlete, selectedClass, index) {
+  const displayClass = athleteClassForDisplay(athlete, selectedClass);
+  const classKey = norm(displayClass);
+  if (!classKey) return 0;
+  const riderId = clean(athlete?.id);
+  const name = norm(athlete?.name);
+  const idKey = `${riderId}|${classKey}`;
+  if (riderId && index.byId.has(idKey)) return index.byId.get(idKey);
+  const nameKey = `${name}|${classKey}`;
+  return name && index.byName.has(nameKey) ? index.byName.get(nameKey) : 0;
+}
+
 function initAthleteFilters() {
   fillSelect($("athleteSeason"), seasonYears().map(year => ({ value: String(year), label: String(year) })), "");
   $("athleteSeason").value = String(state.selectedYear || state.activeYear);
@@ -610,32 +776,22 @@ function renderAthleteSeriesFilter() {
 function renderAthletes() {
   const search = clean($("athleteSearch").value).toLowerCase();
   const selectedSeries = $("athleteSeries").value;
-  const pointsById = new Map();
-  const pointsByName = new Map();
-  for (const record of state.database.scores) {
-    const score = Number(record.points || 0);
-    const riderId = clean(record.riderId);
-    const nameKey = norm(record.riderName || record.athleteName);
-    if (riderId) pointsById.set(riderId, (pointsById.get(riderId) || 0) + score);
-    if (nameKey) pointsByName.set(nameKey, (pointsByName.get(nameKey) || 0) + score);
-  }
-  const seasonScoreFor = athlete => {
-    const riderId = clean(athlete.id);
-    if (riderId && pointsById.has(riderId)) return pointsById.get(riderId);
-    return pointsByName.get(norm(athlete.name)) || 0;
-  };
+  const classScoreIndex = athleteClassScoreIndex(state.database.scores, state.database.athletes);
+  const seasonScoreFor = athlete => athleteSeasonClassScore(athlete, selectedSeries, classScoreIndex);
   const list = state.database.athletes.filter(athlete => {
     const series = athleteSeriesList(athlete);
     const haystack = [athlete.name, athlete.number, athlete.raceTeam, athlete.manufacturer, ...series].join(" ").toLowerCase();
     return (!search || haystack.includes(search)) && (!selectedSeries || series.some(value => norm(value) === norm(selectedSeries)));
   }).sort((a, b) => seasonScoreFor(b) - seasonScoreFor(a) || String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" }));
   const rows = list.map(athlete => {
-    const primary = clean(athlete.primarySeries || athlete.class);
+    const displayClass = athleteClassForDisplay(athlete, selectedSeries);
     const seriesText = athleteSeriesList(athlete).join(" · ") || "—";
     const recordCount = findAthleteScore(state.database, athlete).length;
-    // Preserve the original athlete-list number-plate treatment.
-    const number = clean(athlete.number) ? `<span class="race-number" style="--number-color:#202331;--number-ink:#e4c16a">${esc(athlete.number)}</span>` : "";
-    return `<tr><td><button type="button" class="archive-athlete-link" data-open-athlete="${esc(athlete.id || "")}" data-open-athlete-name="${esc(athlete.name || "")}" data-open-athlete-class="${esc(primary)}">${number}<span>${esc(athlete.name || "Unknown athlete")}</span></button></td><td class="series">${esc(seriesText)}</td><td>${manufacturerBadge(athlete.manufacturer || "Unknown Manufacturer")}</td><td>${recordCount.toLocaleString()}</td></tr>`;
+    // Preserve the original athlete-list number plate colours while using the
+    // selected class's actual number (including saved secondary numbers).
+    const displayNumber = athleteNumberForClass(athlete, displayClass);
+    const number = displayNumber ? `<span class="race-number" style="--number-color:#202331;--number-ink:#e4c16a">${esc(displayNumber)}</span>` : "";
+    return `<tr><td><button type="button" class="archive-athlete-link" data-open-athlete="${esc(athlete.id || "")}" data-open-athlete-name="${esc(athlete.name || "")}" data-open-athlete-class="${esc(displayClass)}">${athleteFlagPairHTML(athlete.nationality, athlete.nationalityRegion)}${number}<span class="archive-athlete-name-label">${esc(athlete.name || "Unknown athlete")}</span></button></td><td class="series">${esc(seriesText)}</td><td>${manufacturerBadge(athlete.manufacturer || "Unknown Manufacturer")}</td><td>${recordCount.toLocaleString()}</td></tr>`;
   }).join("");
   $("athleteTable").innerHTML = rows ? `<table><thead><tr><th>Athlete</th><th>Series</th><th>Manufacturer</th><th>Recorded Segments</th></tr></thead><tbody>${rows}</tbody></table>` : "";
   $("athleteListCount").textContent = `${list.length.toLocaleString()} athletes · Season ${state.selectedYear}`;
@@ -799,13 +955,13 @@ function selectedAthleteBanner(record) {
   </div>`;
 }
 
-function historyRow(record) {
+function historyRow(record, athlete) {
   const series = clean(record.series || seriesForDivision(record.division || record.riderClass));
   const segment = [clean(record.division || record.riderClass), athleteHistoryDisplayPhase(record)].filter(Boolean).join(" · ") || "—";
   const eventLabel = formatEventLabel(record);
   return `<tr>
     <td>${esc(record.seasonYear || "—")}</td><td class="series">${esc(series || "—")}</td><td>${esc(segment)}</td>
-    <td>${numberPlate(record)}</td>
+    <td>${athleteHistoryNumberPlateHTML(athlete || {}, record)}</td>
     <td><button type="button" class="archive-profile-event-link" data-profile-race-year="${esc(record.seasonYear)}" data-profile-race-id="${esc(record.id || "")}" data-profile-race-group="${esc(record.resultGroupId || "")}">${esc(eventLabel)} <span aria-hidden="true">↗</span></button></td>
     <td>${esc(ordinalPlace(record.place))}</td><td>${scoreBonusText(record)}</td><td>${esc(formatDate(record.eventDate || record.recordedAt))}</td>
   </tr>`;
@@ -852,7 +1008,7 @@ async function openAthleteProfile(athlete, sourceYear) {
   dialog.innerHTML = `<div class="athlete-detail-shell">
     ${athleteProfileBrandBanner(athlete)}
     <div class="archive-profile-banner"><strong>Kaiser Motorsports Results Archive</strong><span>Athlete history · ${esc(sourceYear)}</span></div>
-    <header class="athlete-detail-header"><div><p class="eyebrow">ATHLETE PROFILE</p><h2><span id="athleteProfileNumber">${athleteProfileNumberPlateHTML(athlete, null)}</span><span>${esc(athlete.name || "Unknown athlete")}</span></h2><p class="athlete-detail-affiliations">${esc(athleteSeriesList(athlete).join(" · ") || "Series not listed")}</p></div><button type="button" class="athlete-detail-close" data-close-profile aria-label="Close athlete profile">Close ✕</button></header>
+    <header class="athlete-detail-header"><div><p class="eyebrow">ATHLETE PROFILE</p><h2 class="athlete-profile-title">${athleteFlagPairHTML(athlete.nationality, athlete.nationalityRegion)}<span>${athleteProfileNumberPlateHTML(athlete)}</span><span>${esc(athlete.name || "Unknown athlete")}</span></h2><p class="athlete-detail-affiliations">${esc(athleteSeriesList(athlete).join(" · ") || "Series not listed")}</p></div><button type="button" class="athlete-detail-close" data-close-profile aria-label="Close athlete profile">Close ✕</button></header>
     <div class="athlete-detail-meta"><span>Manufacturer: ${esc(athlete.manufacturer || "Not listed")}</span></div>
     <div class="athlete-detail-stats" id="archiveCareerStats"><div><strong>${currentScores.length.toLocaleString()}</strong><span>${esc(sourceYear)} recorded segments</span></div><div><strong>—</strong><span>Career rounds</span></div><div><strong>—</strong><span>Career segments</span></div><div><strong>—</strong><span>Career podiums</span></div></div>
     <section class="athlete-detail-results archive-profile-results" id="archiveProfileResults"><div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3><span>All saved seasons</span></div><div class="archive-profile-loading">Loading the athlete's saved results across seasons…</div></section>
@@ -867,16 +1023,13 @@ async function openAthleteProfile(athlete, sourceYear) {
     });
     if (request !== state.profileRequest || !dialog.isConnected) return;
     const career = makeCareerHistory(athlete, seasons);
-    const mostRecentResult = career.records[0] || null;
-    const profileNumber = dialog.querySelector("#athleteProfileNumber");
-    if (profileNumber) profileNumber.innerHTML = athleteProfileNumberPlateHTML(athlete, mostRecentResult);
     const stats = dialog.querySelector("#archiveCareerStats");
     stats.innerHTML = `<div><strong>${currentScores.length.toLocaleString()}</strong><span>${esc(sourceYear)} recorded segments</span></div><div><strong>${Number(career.rounds || 0).toLocaleString()}</strong><span>Career rounds</span></div><div><strong>${Number(career.segments || 0).toLocaleString()}</strong><span>Career segments</span></div><div><strong>${Number(career.podiums || 0).toLocaleString()}</strong><span>Career podiums</span></div>`;
     const breakdown = career.breakdown.length ? `<div class="archive-career-breakdown"><h4>Career results by series and class</h4><div class="table"><table><thead><tr><th>Series</th><th>Class</th><th>Rounds</th><th>Recorded Segments</th><th>Podiums</th></tr></thead><tbody>${career.breakdown.map(item => `<tr><td>${esc(item.series)}</td><td>${esc(item.division)}</td><td>${item.rounds.toLocaleString()}</td><td>${item.segments.toLocaleString()}</td><td>${item.podiums.toLocaleString()}</td></tr>`).join("")}</tbody></table></div></div>` : "";
     const recent = career.records.slice(0, 10);
     const older = career.records.slice(10);
-    const columns = `<div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${recent.map(historyRow).join("")}</tbody></table></div>`;
-    const olderTable = older.length ? `<details class="historical-profile-season"><summary>Show ${older.length.toLocaleString()} older scored segment${older.length === 1 ? "" : "s"}</summary><div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${older.map(historyRow).join("")}</tbody></table></div></details>` : "";
+    const columns = `<div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${recent.map(record => historyRow(record, athlete)).join("")}</tbody></table></div>`;
+    const olderTable = older.length ? `<details class="historical-profile-season"><summary>Show ${older.length.toLocaleString()} older scored segment${older.length === 1 ? "" : "s"}</summary><div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${older.map(record => historyRow(record, athlete)).join("")}</tbody></table></div></details>` : "";
     const warning = career.missingYears.length ? `<p class="muted">Some season files could not be loaded: ${career.missingYears.join(", ")}. Displayed career totals include the seasons that were available.</p>` : "";
     const resultBlock = career.records.length ? `${breakdown}${columns}${olderTable}` : '<p class="muted">No scored race results have been recorded for this athlete in the saved seasons.</p>';
     dialog.querySelector("#archiveProfileResults").innerHTML = `<div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3><span>${career.records.length.toLocaleString()} results · ${new Set(career.records.map(record => record.seasonYear)).size} seasons</span></div>${resultBlock}${warning}<p class="archive-career-footnote">Rounds count each scheduled event once within a series, even when multiple motos or qualifying sessions are recorded.</p>`;

@@ -16,20 +16,23 @@ function extractFunction(name) {
 }
 
 const functions = [
+  "seriesForDivision",
   "plateColors",
   "numberPlate",
-  "nationalityFlag",
   "athletePlateSnapshotFromRecord",
-  "athleteProfileNumberPlateHTML"
+  "athleteProfileNumberPlateHTML",
+  "athleteHistoryNumberPlateHTML"
 ].map(extractFunction).join("\n");
 
 const context = {
   clean: value => String(value ?? "").trim(),
   norm: value => String(value ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, ""),
-  esc: value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]))
+  esc: value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch])),
+  nationalityFlag: () => "",
+  historicalTeamBrandConfig: () => ({ color: "#222222" })
 };
 vm.createContext(context);
-vm.runInContext(`${functions}\nglobalThis.renderProfilePlate = athleteProfileNumberPlateHTML;`, context);
+vm.runInContext(`${functions}\nglobalThis.renderProfilePlate = athleteProfileNumberPlateHTML;\nglobalThis.renderHistoryPlate = athleteHistoryNumberPlateHTML;`, context);
 
 const athlete = {
   id: "rider-1",
@@ -40,7 +43,13 @@ const athlete = {
   manufacturer: "Honda"
 };
 
-const pointsLeaderPlate = context.renderProfilePlate(athlete, {
+// The athlete heading keeps its ordinary profile plate. Result-time title styling
+// belongs in the athlete-history table, not beside the athlete's name.
+const profilePlate = context.renderProfilePlate(athlete);
+assert.match(profilePlate, /--number-color:#FFFFFF;--number-ink:#000000/);
+assert.match(profilePlate, />18<\/span>/);
+
+const pointsLeaderResult = {
   riderNumber: "99",
   riderClass: "450",
   division: "450",
@@ -48,11 +57,12 @@ const pointsLeaderPlate = context.renderProfilePlate(athlete, {
   riderPointsLeaderAtScoring: true,
   riderNumberPlateBackgroundAtScoring: "#E60012",
   riderNumberPlateInkAtScoring: "#FFFFFF"
-});
-assert.match(pointsLeaderPlate, /--number-color:#E60012;--number-ink:#FFFFFF/);
-assert.match(pointsLeaderPlate, />18<\/span>/, "profile keeps the athlete's listed number instead of the result snapshot number");
+};
+const pointsLeaderHistoryPlate = context.renderHistoryPlate(athlete, pointsLeaderResult);
+assert.match(pointsLeaderHistoryPlate, /--number-color:#E60012;--number-ink:#FFFFFF/);
+assert.match(pointsLeaderHistoryPlate, />99<\/span>/, "history table shows the number recorded for that result");
 
-const smxChampionPlate = context.renderProfilePlate(athlete, {
+const smxChampionPlate = context.renderHistoryPlate(athlete, {
   riderNumber: "99",
   riderClass: "450",
   division: "450",
@@ -62,10 +72,7 @@ const smxChampionPlate = context.renderProfilePlate(athlete, {
   riderNumberPlateInkAtScoring: "#F2D16B"
 });
 assert.match(smxChampionPlate, /--number-color:#6B2FB9;--number-ink:#F2D16B/);
-assert.match(smxChampionPlate, />18<\/span>/);
-
-const noResultPlate = context.renderProfilePlate(athlete, null);
-assert.match(noResultPlate, />18<\/span>/);
+assert.match(smxChampionPlate, />99<\/span>/);
 
 const snapshot = context.athletePlateSnapshotFromRecord(athlete, {
   riderPointsLeaderAtScoring: false,
@@ -79,4 +86,4 @@ const snapshot = context.athletePlateSnapshotFromRecord(athlete, {
 assert.equal(snapshot.riderSMXChampionAtScoring, true);
 assert.equal(snapshot.riderNumberPlateBackgroundAtScoring, "#6B2FB9");
 
-console.log("Athlete profile number plates correctly use the latest result's champion/leader styling.");
+console.log("Athlete history rows use each scored result's champion/leader plate snapshot; profile heading remains unchanged.");

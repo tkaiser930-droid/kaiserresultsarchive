@@ -25,3 +25,13 @@ body{background-color:#0c0d12;background-image:linear-gradient(180deg,rgba(7,8,1
 /* Keep the original brand-colour banner and logo dimensions while omitting team-name copy. */
 .athlete-logo-only-banner .athlete-manufacturer-banner-brand{gap:0}
 .athlete-logo-only-banner .athlete-manufacturer-logo{max-width:230px}
+
+
+/* Original Kaiser country + subdivision flags on the archive athlete directory and profile. */
+.archive-athlete-link .athlete-flag-pair,.athlete-profile-title .athlete-flag-pair{display:inline-flex;align-items:center;justify-content:flex-start;gap:3px;width:46px;min-width:46px;height:24px;margin:0;white-space:nowrap;flex:0 0 46px}
+.archive-athlete-link .country-flag-symbol,.athlete-profile-title .country-flag-symbol{display:inline-flex;align-items:center;justify-content:center;flex:0 0 20px;width:20px;min-width:20px;height:18px;font-size:16px;line-height:1;white-space:nowrap}
+.archive-athlete-link .subdivision-flag.fi,.athlete-profile-title .subdivision-flag.fi{display:inline-block!important;position:relative;width:20px!important;min-width:20px!important;height:14px!important;line-height:14px!important;flex:0 0 20px;box-sizing:border-box;background-size:contain!important;background-position:center center!important;background-repeat:no-repeat!important;border:1px solid rgba(255,255,255,.38);border-radius:2px;overflow:hidden;vertical-align:middle}
+.archive-athlete-link .subdivision-flag.fi::before,.athlete-profile-title .subdivision-flag.fi::before{content:none!important}
+.athlete-profile-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:3px 0 5px}
+.archive-athlete-name-label{white-space:normal}
+@media(max-width:620px){.athlete-profile-title{gap:7px}}
