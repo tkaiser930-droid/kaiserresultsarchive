@@ -27,18 +27,25 @@ const functions = [
   "athleteNumberForClass",
   "athleteClassForDisplay",
   "latestAthleteClassResult",
-  "athleteDirectoryNumberPlateHTML"
+  "athleteDirectoryNumberPlateHTML",
+  "selectedAthleteBanner",
+  "raceResultTable"
 ].map(extractFunction).join("\n");
 
 const context = {
   clean: value => String(value ?? "").trim(),
   norm: value => String(value ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, ""),
   esc: value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch])),
-  nationalityFlag: () => "",
-  historicalTeamBrandConfig: () => ({ color: "#222222" })
+  nationalityFlag: code => ({ US: "🇺🇸", NZ: "🇳🇿", GB: "🇬🇧" }[String(code || "").toUpperCase()] || ""),
+  historicalTeamBrandConfig: () => ({ color: "#222222" }),
+  teamColor: () => "#222222",
+  historicalSelectedBrandHTML: () => '<div class="historical-race-selected-brand-logo-wrap"></div>',
+  scoreBonusText: () => "—",
+  manufacturerBadge: value => `<span>${value}</span>`,
+  ordinalPlace: value => `${value}th`
 };
 vm.createContext(context);
-vm.runInContext(`${functions}\nglobalThis.renderProfilePlate = athleteProfileNumberPlateHTML;\nglobalThis.renderHistoryPlate = athleteHistoryNumberPlateHTML;\nglobalThis.renderDirectoryPlate = athleteDirectoryNumberPlateHTML;\nglobalThis.latestClassResult = latestAthleteClassResult;`, context);
+vm.runInContext(`${functions}\nglobalThis.renderProfilePlate = athleteProfileNumberPlateHTML;\nglobalThis.renderHistoryPlate = athleteHistoryNumberPlateHTML;\nglobalThis.renderDirectoryPlate = athleteDirectoryNumberPlateHTML;\nglobalThis.latestClassResult = latestAthleteClassResult;\nglobalThis.renderHistoricalRaceBanner = selectedAthleteBanner;\nglobalThis.renderHistoricalRaceTable = raceResultTable;`, context);
 
 const athlete = {
   id: "rider-1",
@@ -135,4 +142,50 @@ const directoryMx2 = context.renderDirectoryPlate(classFilteredAthlete, "MX2", d
 assert.match(directoryMx2, /--number-color:#6B2FB9;--number-ink:#F2D16B/, "changing class changes the directory badge to that class's latest snapshot");
 assert.match(directoryMx2, />19<\/span>/, "primary class badge retains its own number");
 
-console.log("Athlete directory and history table use class-specific scoring-time number-plate styling; class numbers and profile heading remain unchanged.");
+
+
+// Older historical score records can contain the scoring-time champion flags
+// without explicit background/ink fields. They must still render the same
+// title plate that was active when that result was recorded (not only PL red).
+const historicalSmxChampion = {
+  riderNumber: "1", riderName: "Test Rider", series: "SMX", division: "450", riderClass: "450",
+  manufacturer: "Honda", riderSMXChampionAtScoring: true
+};
+const historicalTcsChampion = {
+  riderNumber: "2", riderName: "Test Rider", series: "Triple Crown Series", division: "CAN 250", riderClass: "CAN 250",
+  manufacturer: "KTM", riderTripleCrownChampionAtScoring: true
+};
+const historicalWorldChampion = {
+  riderNumber: "3", riderName: "Test Rider", series: "MXGP", division: "MXGP", riderClass: "MXGP",
+  manufacturer: "Yamaha", riderWorldChampionAtScoring: true
+};
+const historicalF1WorldChampion = {
+  riderNumber: "44", riderName: "Test Driver", series: "F1", division: "F1", riderClass: "F1",
+  manufacturer: "Mercedes", riderRaceTeam: "Mercedes AMG Petronas", riderTeamColorAtScoring: "#00D2BE", riderWorldChampionAtScoring: true
+};
+assert.match(context.numberPlate(historicalSmxChampion), /--number-color:#6B2FB9;--number-ink:#F2D16B/, "historical SMX champion uses purple/gold when explicit saved colors are absent");
+assert.match(context.numberPlate(historicalTcsChampion), /--number-color:#6B2FB9;--number-ink:#F2D16B/, "historical Triple Crown champion uses purple/gold when explicit saved colors are absent");
+assert.match(context.numberPlate(historicalWorldChampion), /--number-color:#000000;--number-ink:#F2D16B/, "historical MXGP world champion uses black/gold when explicit saved colors are absent");
+assert.match(context.numberPlate(historicalF1WorldChampion), /--number-color:#000000;--number-ink:#F2D16B/, "historical F1 world champion overrides the normal team-color plate");
+assert.match(context.numberPlate({ ...historicalSmxChampion, riderPointsLeaderAtScoring: true }), /--number-color:#E60012;--number-ink:#FFFFFF/, "points-leader styling retains priority over other championship styling");
+
+// MXON champion plates use the saved scoring-time nationality and their own
+// original flag-backed style; the class plate is independent of other titles.
+const historicalMxOnChampion = {
+  riderNumber: "7", riderName: "Test MXON Rider", series: "MXON", division: "MXON MXGP", riderClass: "MXON MXGP",
+  nationality: "NZ", riderMXONChampionAtScoring: true
+};
+const mxonChampionPlate = context.numberPlate(historicalMxOnChampion);
+assert.match(mxonChampionPlate, /race-number-mxon-champion/);
+assert.match(mxonChampionPlate, /race-number-mxon-flag/);
+assert.match(mxonChampionPlate, /🇳🇿/);
+assert.match(mxonChampionPlate, /race-number-mxon-value">7/);
+
+// Verify both visible parts of the athlete's old-race dropdown use the
+// selected historical result record itself, not the athlete's current flags.
+const raceDropdownTable = context.renderHistoricalRaceTable([historicalSmxChampion], { id: "rider-1", name: "Test Rider" }, 2024);
+assert.match(raceDropdownTable, /--number-color:#6B2FB9;--number-ink:#F2D16B/, "race dropdown classification row uses the historic champion snapshot");
+const raceDropdownBanner = context.renderHistoricalRaceBanner(historicalSmxChampion);
+assert.match(raceDropdownBanner, /--number-color:#6B2FB9;--number-ink:#F2D16B/, "selected athlete banner uses the historic champion snapshot");
+
+console.log("Athlete directory, history table, and historical race dropdown preserve scoring-time champion and points-leader number-plate styling.");

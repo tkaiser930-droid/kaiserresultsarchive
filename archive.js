@@ -308,35 +308,63 @@ function seriesDisplaySort(values) {
 }
 
 function plateColors(record) {
+  // Prefer the exact colors written to the score at entry time. The flag-based
+  // rules below are a compatibility fallback for older score snapshots that
+  // retained the title flags but did not retain explicit plate colors.
   const bg = clean(record.riderNumberPlateBackgroundAtScoring);
   const ink = clean(record.riderNumberPlateInkAtScoring);
   if (/^#[0-9a-f]{6}$/i.test(bg) && /^#[0-9a-f]{6}$/i.test(ink)) return [bg, ink];
+
   const division = norm(record.division || record.riderClass);
-  const series = norm(record.series);
-  if (record.riderPointsLeaderAtScoring === true) return ["#E60012", "#FFFFFF"];
-  if (division === "250" || division === "mx2" || division === "can250") return ["#000000", "#FFFFFF"];
-  if (division === "450" || division === "mxgp" || division === "can450") return ["#FFFFFF", "#000000"];
-  if (division === "f1" || division === "motogp") {
+  const series = norm(record.series || seriesForDivision(record.division || record.riderClass));
+
+  // MXON plates have their own flag-backed treatment, independent of the
+  // points-leader and other championship schemes.
+  if (division.startsWith("mxon")) {
+    return division === "mxonmx2" ? ["#000000", "#FFFFFF"] : ["#FFFFFF", "#000000"];
+  }
+
+  let colors;
+  if (division === "250" || division === "mx2" || division === "can250") colors = ["#000000", "#FFFFFF"];
+  else if (division === "450" || division === "mxgp" || division === "can450") colors = ["#FFFFFF", "#000000"];
+  else if (division === "f1" || division === "motogp") {
     const savedTeamColor = clean(record.riderTeamColorAtScoring || record.riderTeamAccentAtScoring);
     const configuredTeamColor = historicalTeamBrandConfig(record)?.number || historicalTeamBrandConfig(record)?.color || "#D1D5DB";
-    return ["#000000", /^#[0-9a-f]{6}$/i.test(savedTeamColor) ? savedTeamColor : configuredTeamColor];
+    colors = ["#000000", /^#[0-9a-f]{6}$/i.test(savedTeamColor) ? savedTeamColor : configuredTeamColor];
+  } else {
+    const manufacturer = norm(record.manufacturer);
+    const manufacturerColors = { honda: "#E60012", yamaha: "#003399", ktm: "#F36C21", gasgas: "#E60012", kawasaki: "#006B3F", suzuki: "#D71920", husqvarna: "#00529B", ducati: "#800020", aprilia: "#5D3A9B", triumph: "#202020", beta: "#D71920" };
+    colors = [manufacturerColors[manufacturer] || "#6B7280", "#FFFFFF"];
   }
-  if (series === "smx" && record.riderSMXChampionAtScoring) return ["#6B2FB9", "#F2D16B"];
-  if (series === "triplecrownseries" && record.riderTripleCrownChampionAtScoring) return ["#6B2FB9", "#F2D16B"];
-  if (["mxgp", "f1", "motogp"].includes(series) && record.riderWorldChampionAtScoring) return ["#000000", "#F2D16B"];
-  if (division.startsWith("mxon")) return division === "mxonmx2" ? ["#000000", "#FFFFFF"] : ["#FFFFFF", "#000000"];
-  const manufacturer = norm(record.manufacturer);
-  const colors = { honda: "#E60012", yamaha: "#003399", ktm: "#F36C21", gasgas: "#E60012", kawasaki: "#006B3F", suzuki: "#D71920", husqvarna: "#00529B", ducati: "#800020", aprilia: "#5D3A9B", triumph: "#202020", beta: "#D71920" };
-  return [colors[manufacturer] || "#6B7280", "#FFFFFF"];
+
+  // Championship styling overrides the normal class/team plate. These flags
+  // are the values captured on this individual result, never the athlete's
+  // current profile state.
+  if (record.riderPointsLeaderAtScoring === true) return ["#E60012", "#FFFFFF"];
+  if (series === "smx" && record.riderSMXChampionAtScoring === true) return ["#6B2FB9", "#F2D16B"];
+  if (series === "triplecrownseries" && record.riderTripleCrownChampionAtScoring === true) return ["#6B2FB9", "#F2D16B"];
+  if (["mxgp", "f1", "motogp"].includes(series) && record.riderWorldChampionAtScoring === true) return ["#000000", "#F2D16B"];
+  return colors;
 }
 
 function numberPlate(record) {
   const number = clean(record.riderNumber).replace(/^#+/, "");
   if (!number) return '<span class="race-number-slot" aria-hidden="true"></span>';
+
+  // Reproduce the original site's special MXON plate. A recorded MXON title
+  // uses the rider's scoring-time country flag behind a gold number; a regular
+  // MXON plate keeps the flag-backed white number treatment.
+  const division = norm(record.division || record.riderClass);
+  if (division.startsWith("mxon")) {
+    const flag = nationalityFlag(record.nationality);
+    if (record.riderMXONChampionAtScoring === true) {
+      return `<span class="race-number race-number-mxon-champion" aria-label="Racing number ${esc(number)}, MXON champion">${flag ? `<span class="race-number-mxon-flag" aria-hidden="true">${flag}</span>` : ""}<span class="race-number-mxon-value">${esc(number)}</span></span>`;
+    }
+    return `<span class="race-number race-number-mxon-regular" aria-label="Racing number ${esc(number)}, country flag background">${flag ? `<span class="race-number-mxon-regular-flag" aria-hidden="true">${flag}</span>` : ""}<span class="race-number-mxon-regular-value">${esc(number)}</span></span>`;
+  }
+
   const [background, ink] = plateColors(record);
-  const mxon = norm(record.division || record.riderClass).startsWith("mxon");
-  const flag = mxon ? nationalityFlag(record.nationality) : "";
-  return `<span class="race-number" style="--number-color:${esc(background)};--number-ink:${esc(ink)}" aria-label="Racing number ${esc(number)}">${flag ? `${flag} ` : ""}${esc(number)}</span>`;
+  return `<span class="race-number" style="--number-color:${esc(background)};--number-ink:${esc(ink)}" aria-label="Racing number ${esc(number)}">${esc(number)}</span>`;
 }
 
 // Rebuild the scoring-time snapshot used by the original site's athlete-history table.
