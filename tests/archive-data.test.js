@@ -31,9 +31,26 @@ assert.match(client, /resultGroupId/);
 assert.match(client, /makeCareerHistory/);
 assert.match(client, /renderHistoryRaceDetail/);
 assert.match(client, /Most Recent Scored Results/);
-assert.match(client, /Career average \/ round/);
+assert.match(client, /function athletePlateSnapshotFromRecord\(athlete, record\)/);
+assert.match(client, /function athleteProfileNumberPlateHTML\(athlete, mostRecentResult\)/);
+assert.match(client, /const mostRecentResult = career\.records\[0\] \|\| null/);
+assert.match(client, /id="athleteProfileNumber"/);
+assert.match(client, /profileNumber\.innerHTML = athleteProfileNumberPlateHTML\(athlete, mostRecentResult\)/);
+assert.match(client, /Career rounds/);
+assert.match(client, /Career results by series and class/);
 assert.match(client, /loadSeason\(year/);
 assert.match(client, /state\.activeYear/);
+// Public-facing archive tables and profile cards must not expose scoring points.
+assert.match(client, /seasonScoreFor\(b\) - seasonScoreFor\(a\)/);
+assert.match(client, /pointsById/);
+assert.doesNotMatch(client, /<th>[^<]*points?[^<]*<\/th>/i);
+assert.doesNotMatch(client, /<span>[^<]*points?[^<]*<\/span>/i);
+assert.doesNotMatch(client, /<h[1-6][^>]*>[^<]*points?[^<]*<\/h[1-6]>/i);
+assert.doesNotMatch(client, /<td[^>]*class="points"/i);
+assert.doesNotMatch(client, /<th>Team at Scoring<\/th>/i);
+assert.doesNotMatch(client, /athlete\.raceTeam \|\| "Race team not listed"/);
+assert.doesNotMatch(html, /Season Points|Race Team|race team or manufacturer/i);
+
 assert.match(css, /archive-race-table/);
 
 for (const required of [

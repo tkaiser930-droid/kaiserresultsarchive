@@ -21,6 +21,108 @@ const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;"
 const asArray = value => Array.isArray(value) ? value : [];
 const seriesOrder = ["SMX", "Triple Crown Series", "MXGP", "MXON", "MotoGP", "F1"];
 
+/* Original Kaiser Family Fantasy manufacturer and race-team logo mappings. */
+const BRAND={
+Honda:{color:"#E60012",logo:"honda",image:"https://global.honda/en/wingmark/assets/img/2dlogo/7.webp",fit:"wide"},
+Yamaha:{color:"#003399",logo:"yamaha",image:"https://3.bp.blogspot.com/-Y_Pw6SK7wM8/VtbvwDNlfwI/AAAAAAAAOhY/n99f-418EnE/s1600/logo-yamaha-tuning_forks.jpg",fit:"square"},
+Kawasaki:{color:"#006B3F",logo:"kawasaki",image:"https://servicehomologation.com/cdn/shop/files/KAWASAKI_LOGO.png?v=1744300377&width=2000",fit:"square"},KTM:{color:"#FF6600",logo:"ktm"},
+Kove:{color:"#22A7A7",logo:"kove",image:"https://static.wixstatic.com/media/2280eb_e897db89dbf44cb481126b5750fd8e18~mv2.png",fit:"square"},
+Fantic:{color:"#FFFFFF",logo:"fantic",image:"https://fantic.com/Content/img/logo.svg",fit:"wide"},
+ZXMoto:{color:"#477DBB",logo:"zxmoto",image:"https://pbs.twimg.com/profile_images/2038585392216113152/R3eIOSVy.jpg",fit:"square"},
+JHL:{color:"#D71920",logo:"jhl",image:"assets/logos/jhl-wordmark.svg",fit:"wide"},
+Husqvarna:{color:"#FFFFFF",logo:"husqvarna",image:"https://cdn.simpleicons.org/husqvarna/002550"},GasGas:{color:"#E4002B",logo:"gasgas",image:"https://upload.wikimedia.org/wikipedia/commons/0/03/GASGAS_Logo.svg",fit:"wide"},Suzuki:{color:"#FFD400",logo:"suzuki",image:"https://cdn.simpleicons.org/suzuki/111111"},
+Triumph:{color:"#111111",logo:"triumph",image:"https://lirp.cdn-website.com/072a18a0/dms3rep/multi/opt/triumph-logo-640w.jpg",fit:"square"},
+Beta:{color:"#D71920",logo:"beta",image:"https://media.cdnws.com/_i/46016/6385/1693/88/stickers-beta-ref8beta-autocollant-beta-moto-sticker-pour-moto-sport.jpeg",fit:"square"},Ducati:{color:"#800020",logo:"ducati"},
+Aprilia:{color:"#5D3A9B",logo:"aprilia",image:"https://poptuning.fr/8726-large_default/aprilia-lion-sticker-autocollant.jpg",fit:"square"},
+Ford:{color:"#00095B",logo:"ford",fit:"wide"},
+Renault:{color:"#F6D500",image:"assets/logos/race-teams/renault.svg",fit:"square"},
+"Honda Engines":{color:"#CC0000",logo:"honda",fit:"square"},
+"Red Bull Racing":{color:"#001E62",logo:"redbull",image:"https://cdn.simpleicons.org/redbull/001E62"},
+"Racing Bulls":{color:"#65C7F7",logo:"redbull",image:"https://cdn.simpleicons.org/redbull/001E62"},
+McLaren:{color:"#D95B00",logo:"mclaren"},Ferrari:{color:"#DC0000",logo:"ferrari"},
+Mercedes:{color:"#00A19B",logo:"mercedes",image:"https://upload.wikimedia.org/wikipedia/commons/9/98/Mercedes-Benz_Star_%281969-1986%2C_2025-%29.svg",fit:"square"},
+Cadillac:{color:"#C7A96B",logo:"cadillac",image:"https://cdn.simpleicons.org/cadillac/C7A96B",fit:"square"},
+"Aston Martin":{color:"#004225",logo:"astonmartin",image:"https://cdn.simpleicons.org/astonmartin/004225"},
+Audi:{color:"#444444",logo:"audi",image:"https://cdn.simpleicons.org/audi/444444"},
+Haas:{color:"#FFFFFF",logo:"haas",image:"https://f1store4.formula1.com/content/ws/all/686828d2-e6e4-4e2f-9056-412cd5fffbaf__1179X1179.jpg",fit:"square"},
+Williams:{color:"#00AEEF",image:"assets/logos/williams-w.svg",fit:"square"},
+Alpine:{color:"#F08ACB",logo:"alpine",image:"assets/logos/alpine-pink-a.png",fit:"wide"}
+};
+const MANUFACTURER_PURPLE="#8E67F2";
+const RACE_TEAM_BRANDS={
+ "Renault":{"color":"#F6D500","accent":"#F6D500","number":"#F6D500","image":"assets/logos/race-teams/renault.svg","fit":"square"},
+ "Kick Sauber":{"color":"#39FF14","accent":"#39FF14","number":"#39FF14","ink":"#0B0D0D","image":"assets/logos/race-teams/kick-sauber.svg","fit":"square"},
+ "AlphaTauri":{"color":"#737B84","accent":"#737B84","number":"#737B84","image":"assets/logos/race-teams/alphatauri.svg","fit":"wide"},
+ "Alfa Romeo":{"color":"#8A1538","accent":"#8A1538","number":"#8A1538","image":"assets/logos/race-teams/alfa-romeo.svg","fit":"wide"},
+ "Racing Point":{"color":"#E5007D","accent":"#E5007D","number":"#E5007D","image":"assets/logos/race-teams/bwt-racing-point.svg","fit":"wide"},
+ "Alpine":{"color":"#F08ACB","accent":"#F08ACB","number":"#F08ACB","image":"assets/logos/alpine-pink-a.png","fit":"wide"},
+ "Aston Martin":{"color":"#004225","accent":"#004225","number":"#004225","image":"https://cdn.simpleicons.org/astonmartin/004225","fallbackImage":"assets/logos/race-teams/aston-martin.svg","fit":"square"},
+ "Audi":{"color":"#444444","accent":"#444444","number":"#444444","image":"https://cdn.simpleicons.org/audi/444444","fallbackImage":"assets/logos/race-teams/audi.svg","fit":"square"},
+ "Cadillac":{"color":"#C7A96B","accent":"#C7A96B","number":"#C7A96B","image":"https://cdn.simpleicons.org/cadillac/C7A96B","fallbackImage":"assets/logos/race-teams/cadillac.svg","fit":"square"},
+ "Ferrari":{"color":"#DC0000","accent":"#DC0000","number":"#DC0000","image":"https://cdn.simpleicons.org/ferrari/DC0000","fallbackImage":"assets/logos/race-teams/ferrari.svg","fit":"square"},
+ "Haas":{"color":"#FFFFFF","accent":"#FFFFFF","number":"#FFFFFF","image":"https://f1store4.formula1.com/content/ws/all/686828d2-e6e4-4e2f-9056-412cd5fffbaf__1179X1179.jpg","fallbackImage":"assets/logos/race-teams/haas.svg","fit":"square"},
+ "McLaren":{"color":"#D95B00","accent":"#D95B00","number":"#D95B00","image":"https://cdn.simpleicons.org/mclaren/D95B00","fallbackImage":"assets/logos/race-teams/mclaren.svg","fit":"square"},
+ "Mercedes AMG Petronas":{"color":"#00A19B","accent":"#00A19B","number":"#00A19B","image":BRAND.Mercedes.image,"fallbackImage":"assets/logos/race-teams/mercedes-amg-petronas.svg","fit":BRAND.Mercedes.fit},
+ "Racing Bulls":{"color":"#65C7F7","accent":"#65C7F7","number":"#65C7F7","image":"https://cdn.simpleicons.org/redbull/001E62","fallbackImage":"assets/logos/race-teams/racing-bulls.svg","fit":"square"},
+ "Red Bull Racing":{"color":"#001E62","accent":"#001E62","number":"#001E62","image":"https://cdn.simpleicons.org/redbull/001E62","fallbackImage":"assets/logos/race-teams/red-bull-racing.svg","fit":"square"},
+ "Williams":{"color":"#00AEEF","accent":"#00AEEF","number":"#00AEEF","image":"assets/logos/williams-w.svg","fit":"square"},
+ "Aprilia Racing":{"color":"#5D3A9B","accent":"#5D3A9B","number":"#5D3A9B","image":"https://poptuning.fr/8726-large_default/aprilia-lion-sticker-autocollant.jpg","fallbackImage":"assets/logos/race-teams/aprilia-racing.svg","fit":"square"},
+ "BK8 Gresini Racing MotoGP":{"color":"#66BCE6","accent":"#173F78","number":"#77C9F1","image":"assets/logos/race-teams/bk8-gresini-racing-motogp-user.png","fit":"wide"},
+ "Ducati Lenovo Team":{"color":"#800020","accent":"#800020","number":"#800020","image":"https://cdn.simpleicons.org/ducati/800020","fallbackImage":"assets/logos/race-teams/ducati-lenovo-team.svg","fit":"square"},
+ "Honda HRC Castrol":{"color":"#E60012","accent":"#00529B","number":"#FF424F","image":"https://global.honda/en/wingmark/assets/img/2dlogo/7.webp","fallbackImage":"assets/logos/race-teams/honda-hrc-castrol.svg","fit":"wide"},
+ "Castrol Honda LCR":{"color":"#006B45","accent":"#D71920","number":"#19B56A","image":"assets/logos/race-teams/castrol-honda-lcr-user.png","fit":"wide"},
+ "Monster Energy Yamaha MotoGP":{"color":"#003399","accent":"#003399","number":"#003399","image":"https://3.bp.blogspot.com/-Y_Pw6SK7wM8/VtbvwDNlfwI/AAAAAAAAOhY/n99f-418EnE/s1600/logo-yamaha-tuning_forks.jpg","fallbackImage":"assets/logos/race-teams/monster-energy-yamaha-motogp.svg","fit":"square"},
+ "Pertamina Enduro VR46 Racing Team":{"color":"#EFFF00","accent":"#EFFF00","number":"#EFFF00","ink":"#111318","image":"https://upload.wikimedia.org/wikipedia/commons/a/ab/Pertamina_Enduro_VR46_Racing_Team_-_logo_2024_updated.jpg","fallbackImage":"assets/logos/race-teams/pertamina-enduro-vr46-racing-team.svg","fit":"square"},
+ "Prima Pramac Yamaha MotoGP":{"color":"#573B8A","accent":"#D7193F","number":"#B59AE7","image":"https://www.yamahamotogp.com/assets/img/team/ppym-logo.png","fallbackImage":"assets/logos/race-teams/prima-pramac-yamaha-motogp.svg","fit":"square"},
+ "Red Bull KTM Factory Racing":{"color":"#F36C21","accent":"#111318","number":"#FF8A3D","image":"assets/logos/race-teams/red-bull-ktm-factory-racing.svg","fit":"wide"},
+ "Red Bull KTM Tech3":{"color":"#F36C21","accent":"#142448","number":"#FF8747","image":"https://www.teamtech3.fr/Tech3-team-logo-2025.jpg","fallbackImage":"assets/logos/race-teams/red-bull-ktm-tech3.svg","fit":"square"},
+ "Superfile Trackhouse MotoGP Team":{"color":"#0876B9","accent":"#D7EF00","number":"#43AEE4","image":"assets/logos/race-teams/superfile-trackhouse-motogp-user.png","fit":"wide"}
+};
+function raceTeamBrand(value){
+ const lookup=norm(value);
+ if(!lookup)return null;
+ const aliases={
+  lcrhondacastrol:"Castrol Honda LCR",hondalcrcastrol:"Castrol Honda LCR",hondalcr:"Castrol Honda LCR",gresiniracingmotogp:"BK8 Gresini Racing MotoGP",
+  oracleRedBullRacing:"Red Bull Racing",visaCashAppRacingBulls:"Racing Bulls",visaCashAppRB:"Racing Bulls",
+  mercedesAMGPetronasF1Team:"Mercedes AMG Petronas",kickSauber:"Kick Sauber",stakeF1TeamKickSauber:"Kick Sauber",stakeKickSauber:"Kick Sauber",kickSauberF1Team:"Kick Sauber",
+  ducatiLenovo:"Ducati Lenovo Team",gresiniRacing:"BK8 Gresini Racing MotoGP",vr46RacingTeam:"Pertamina Enduro VR46 Racing Team",
+  pramacRacing:"Prima Pramac Yamaha MotoGP",trackhouseMotoGP:"Superfile Trackhouse MotoGP Team",lcrHonda:"Castrol Honda LCR",
+  hondaHRC:"Honda HRC Castrol",ktmTech3:"Red Bull KTM Tech3",redBullKTMTech3:"Red Bull KTM Tech3",
+  renaultF1Team:"Renault",renaultSportF1Team:"Renault",renaultSportFormulaOneTeam:"Renault",
+  scuderiaAlphaTauri:"AlphaTauri",scuderiaAlphaTauriF1Team:"AlphaTauri",alphaTauriF1Team:"AlphaTauri",
+  alfaRomeoRacing:"Alfa Romeo",alfaRomeoRacingOrlen:"Alfa Romeo",alfaRomeoF1Team:"Alfa Romeo",
+  bwtRacingPoint:"Racing Point",sportPesaRacingPoint:"Racing Point",sportPesaRacingPointBWT:"Racing Point",racingPointF1Team:"Racing Point"
+ };
+ const aliasKey=Object.keys(aliases).find(key=>norm(key)===lookup);
+ const canonical=aliasKey?aliases[aliasKey]:"";
+ if(canonical){const exact=Object.entries(RACE_TEAM_BRANDS).find(([label])=>norm(label)===norm(canonical));if(exact)return exact[1];}
+ // Team names are often saved with sponsor prefixes or series suffixes.
+ // Match the longest configured team label first to avoid confusing Racing Bulls
+ // with Red Bull Racing or confusing factory and satellite MotoGP teams.
+ const matches=Object.entries(RACE_TEAM_BRANDS)
+  .map(([label,config])=>({label,config,key:norm(label)}))
+  .filter(item=>item.key&&lookup.includes(item.key))
+  .sort((a,b)=>b.key.length-a.key.length);
+ return matches[0]?.config||null;
+}
+function brandKey(value){
+ const m=clean(value).toLowerCase();
+ // Check Racing Bulls before Red Bull Racing so the teams keep separate colors.
+ if(m.includes("racing bulls")||m.includes("visa cash app rb")||m==="rb") return "Racing Bulls";
+ if(m.includes("honda engines")) return "Honda Engines";
+ if(m.replace(/[^a-z]/g,"").includes("gasgas")) return "GasGas";
+ if(m.includes("aston martin")) return "Aston Martin";
+ if(m.includes("williams")) return "Williams";
+ if(m.replace(/[^a-z]/g,"").includes("zxmoto")) return "ZXMoto";
+ if(m.includes("haas")) return "Haas";
+ if(m.includes("alpine")) return "Alpine";
+ if(m.includes("renault")) return "Renault";
+ if(m.includes("audi")) return "Audi";
+ return Object.keys(BRAND).find(k=>m.includes(k.toLowerCase()))||""
+}
+const mcolor=m=>BRAND[brandKey(m)]?.color||"#6B7280";
+
+
 function setStatus(message, mode = "connected") {
   const node = $("archiveStatus");
   if (!node) return;
@@ -215,8 +317,9 @@ function plateColors(record) {
   if (division === "250" || division === "mx2" || division === "can250") return ["#000000", "#FFFFFF"];
   if (division === "450" || division === "mxgp" || division === "can450") return ["#FFFFFF", "#000000"];
   if (division === "f1" || division === "motogp") {
-    const teamColor = clean(record.riderTeamColorAtScoring || record.riderTeamAccentAtScoring);
-    return ["#000000", /^#[0-9a-f]{6}$/i.test(teamColor) ? teamColor : "#D1D5DB"];
+    const savedTeamColor = clean(record.riderTeamColorAtScoring || record.riderTeamAccentAtScoring);
+    const configuredTeamColor = historicalTeamBrandConfig(record)?.number || historicalTeamBrandConfig(record)?.color || "#D1D5DB";
+    return ["#000000", /^#[0-9a-f]{6}$/i.test(savedTeamColor) ? savedTeamColor : configuredTeamColor];
   }
   if (series === "smx" && record.riderSMXChampionAtScoring) return ["#6B2FB9", "#F2D16B"];
   if (series === "triplecrownseries" && record.riderTripleCrownChampionAtScoring) return ["#6B2FB9", "#F2D16B"];
@@ -236,26 +339,175 @@ function numberPlate(record) {
   return `<span class="race-number" style="--number-color:${esc(background)};--number-ink:${esc(ink)}" aria-label="Racing number ${esc(number)}">${flag ? `${flag} ` : ""}${esc(number)}</span>`;
 }
 
+// Build the profile plate from the athlete's most recently recorded scoring snapshot.
+// Keep the profile's displayed number and series identity, while taking the title/leader
+// flags and saved plate colors from the latest result exactly as the original site does.
+function athletePlateSnapshotFromRecord(athlete, record) {
+  if (!record) return { ...athlete };
+  return {
+    ...athlete,
+    riderNumberPlateBackgroundAtScoring: record.riderNumberPlateBackgroundAtScoring || "",
+    riderNumberPlateInkAtScoring: record.riderNumberPlateInkAtScoring || "",
+    riderPointsLeaderAtScoring: record.riderPointsLeaderAtScoring === true,
+    riderSMXChampionAtScoring: record.riderSMXChampionAtScoring === true,
+    riderTripleCrownChampionAtScoring: record.riderTripleCrownChampionAtScoring === true,
+    riderWorldChampionAtScoring: record.riderWorldChampionAtScoring === true,
+    riderMXONChampionAtScoring: record.riderMXONChampionAtScoring === true
+  };
+}
+
+function athleteProfileNumberPlateHTML(athlete, mostRecentResult) {
+  const snapshot = athletePlateSnapshotFromRecord(athlete, mostRecentResult);
+  return numberPlate({
+    ...snapshot,
+    riderNumber: clean(athlete.number) || clean(mostRecentResult?.riderNumber),
+    division: clean(athlete.primarySeries || athlete.class || mostRecentResult?.division || mostRecentResult?.riderClass),
+    riderClass: clean(athlete.class || mostRecentResult?.riderClass),
+    series: clean(athlete.primarySeries || athlete.class || mostRecentResult?.series),
+    manufacturer: clean(athlete.manufacturer || mostRecentResult?.manufacturer),
+    nationality: clean(athlete.nationality || mostRecentResult?.nationality)
+  });
+}
+
 function nationalityFlag(code) {
   const known = { US: "🇺🇸", CA: "🇨🇦", AU: "🇦🇺", NZ: "🇳🇿", GB: "🇬🇧", FR: "🇫🇷", IT: "🇮🇹", ES: "🇪🇸", DE: "🇩🇪", BE: "🇧🇪", NL: "🇳🇱", CH: "🇨🇭", AT: "🇦🇹", JP: "🇯🇵", BR: "🇧🇷", ZA: "🇿🇦", SE: "🇸🇪", FI: "🇫🇮", DK: "🇩🇰", IE: "🇮🇪", PT: "🇵🇹", MX: "🇲🇽", AR: "🇦🇷", SI: "🇸🇮", CZ: "🇨🇿", NO: "🇳🇴", PL: "🇵🇱", HU: "🇭🇺", EE: "🇪🇪", LV: "🇱🇻", LT: "🇱🇹", RU: "🇷🇺", UA: "🇺🇦", HR: "🇭🇷", GR: "🇬🇷", MC: "🇲🇨", CO: "🇨🇴", CL: "🇨🇱", VE: "🇻🇪", PE: "🇵🇪", TH: "🇹🇭", ID: "🇮🇩", MY: "🇲🇾", PH: "🇵🇭", KR: "🇰🇷", CN: "🇨🇳", TR: "🇹🇷" };
   return known[clean(code).toUpperCase()] || "";
 }
 
 function brandColor(value) {
-  const key = norm(value);
-  const colors = { honda: "#E60012", yamaha: "#003399", ktm: "#F36C21", gasgas: "#E60012", kawasaki: "#006B3F", suzuki: "#D71920", husqvarna: "#00529B", ducati: "#800020", aprilia: "#5D3A9B", triumph: "#E4002B", beta: "#D71920", ford: "#00095B", mercedes: "#00A19B", ferrari: "#DC0000", alpine: "#F08ACB", mclaren: "#D95B00", audi: "#444444", renault: "#F6D500" };
-  return colors[key] || "#6B7280";
+  return mcolor(value);
+}
+
+function brandImageSource(value) {
+  const key = brandKey(value);
+  const brand = BRAND[key];
+  return brand?.image || (brand?.logo ? `https://cdn.simpleicons.org/${brand.logo}/${(brand.color || MANUFACTURER_PURPLE).slice(1)}` : "");
+}
+
+function manufacturerLogoHTML(value, className = "historical-race-selected-brand-logo") {
+  const raw = clean(value) || "Unknown Manufacturer";
+  const key = brandKey(raw);
+  const brand = BRAND[key];
+  const image = brandImageSource(raw);
+  const fit = brand?.fit === "wide" ? " wide" : brand?.fit === "square" ? " square" : "";
+  const monogram = raw.split(/\s+/).map(part => part.replace(/[^a-z0-9]/gi, "")[0] || "").filter(Boolean).slice(0, 3).join("").toUpperCase() || "?";
+  return image
+    ? `<img class="${className}${fit}" src="${esc(image)}" alt="${esc(raw)} logo" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.hidden=true">`
+    : `<span class="${className} historical-race-selected-brand-fallback" role="img" aria-label="${esc(raw)} logo">${esc(monogram)}</span>`;
 }
 
 function manufacturerBadge(value) {
-  const label = clean(value) || "Unknown Manufacturer";
-  const mark = label.split(/\s+/).map(part => part.replace(/[^a-z0-9]/gi, "")[0] || "").join("").slice(0, 2).toUpperCase() || "?";
-  return `<span class="archive-manufacturer" style="--brand-color:${brandColor(label)}"><span class="archive-manufacturer-mark">${esc(mark)}</span>${esc(label)}</span>`;
+  const key = brandKey(value);
+  const brand = BRAND[key];
+  const label = clean(value) || key || "Unknown Manufacturer";
+  const image = brandImageSource(label);
+  const isJHL = key === "JHL";
+  const logoClass = brand?.fit === "wide" ? "brand-logo-wide" : brand?.fit === "square" ? "brand-logo-square" : "brand-logo";
+  return `<span class="brand-badge archive-manufacturer${isJHL ? " brand-badge-jhl" : ""}" style="--brand-color:${mcolor(label)}" title="${esc(label)}">${image ? `<img class="${logoClass}${isJHL ? " brand-logo-wordmark" : ""}${key === "GasGas" ? " brand-logo-gasgas" : ""}" src="${esc(image)}" alt="${esc(label)} logo" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.hidden=true">` : ""}<span class="brand-label">${esc(label)}</span></span>`;
+}
+
+function isTeamColorSeries(record) {
+  const values = [record?.series, record?.division, record?.riderClass, record?.athleteClass, record?.class].map(value => norm(value)).filter(Boolean);
+  return values.some(value => value === "f1" || value === "formula1" || value === "formulaone" || (value.startsWith("f1") && !value.includes("academy")) || value === "motogp" || value.startsWith("motogp"));
+}
+
+function historicalTeamBrandConfig(record) {
+  const teamName = clean(record?.riderRaceTeam || "");
+  if (!teamName) return null;
+  const direct = raceTeamBrand(teamName);
+  if (direct) return direct;
+  const seriesValues = [record?.series, record?.division, record?.riderClass, record?.athleteClass, record?.class].map(value => norm(value));
+  const isMotoGP = seriesValues.some(value => value === "motogp" || value.startsWith("motogp"));
+  const isF1 = seriesValues.some(value => value === "f1" || value === "formula1" || value === "formulaone" || (value.startsWith("f1") && !value.includes("academy")));
+  const teamKey = norm(teamName);
+  let canonical = "";
+  if (isMotoGP) {
+    if (teamKey.includes("gresini")) canonical = "BK8 Gresini Racing MotoGP";
+    else if (teamKey.includes("vr46") || teamKey.includes("pertaminaenduro")) canonical = "Pertamina Enduro VR46 Racing Team";
+    else if (teamKey.includes("pramac")) canonical = "Prima Pramac Yamaha MotoGP";
+    else if (teamKey.includes("trackhouse")) canonical = "Superfile Trackhouse MotoGP Team";
+    else if (teamKey.includes("tech3")) canonical = "Red Bull KTM Tech3";
+    else if (teamKey.includes("ducati")) canonical = "Ducati Lenovo Team";
+    else if (teamKey.includes("aprilia")) canonical = "Aprilia Racing";
+    else if (teamKey.includes("yamaha")) canonical = "Monster Energy Yamaha MotoGP";
+    else if (teamKey.includes("honda")) canonical = teamKey.includes("lcr") ? "Castrol Honda LCR" : "Honda HRC Castrol";
+    else if (teamKey.includes("ktm")) canonical = "Red Bull KTM Factory Racing";
+  } else if (isF1) {
+    if (teamKey.includes("mercedes")) canonical = "Mercedes AMG Petronas";
+    else if (teamKey.includes("redbull") && !teamKey.includes("racingbulls")) canonical = "Red Bull Racing";
+    else if (teamKey === "rb" || teamKey.includes("racingbulls")) canonical = "Racing Bulls";
+  }
+  return canonical ? raceTeamBrand(canonical) : null;
+}
+
+function isMotoGPKTMFactoryTeam(record) {
+  const values = [record?.series, record?.division, record?.riderClass, record?.athleteClass, record?.class].map(value => norm(value));
+  const isMotoGP = values.some(value => value === "motogp" || value.startsWith("motogp"));
+  const teamKey = norm(record?.riderRaceTeam || record?.raceTeam || "");
+  return isMotoGP && (teamKey.includes("ktmfactory") || (teamKey.includes("redbullktm") && !teamKey.includes("tech3")));
+}
+
+function historicalSelectedBrandHTML(record) {
+  if (isTeamColorSeries(record) && clean(record?.riderRaceTeam)) {
+    if (isMotoGPKTMFactoryTeam(record)) {
+      return `<div class="historical-race-selected-brand-logo-wrap">${manufacturerLogoHTML("KTM")}</div>`;
+    }
+    const teamName = clean(record.riderRaceTeam) || "Unknown Race Team";
+    const config = historicalTeamBrandConfig(record) || {};
+    const image = config.image || "";
+    const fit = config.fit === "square" ? " square" : " wide";
+    const fallback = config.fallbackImage || "";
+    const logo = image ? `<img class="historical-race-selected-brand-logo${fit}" src="${esc(image)}" ${fallback ? `data-fallback="${esc(fallback)}"` : ""} alt="Race team logo" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback='';}else{this.onerror=null;this.hidden=true;}">` : "";
+    return `<div class="historical-race-selected-brand-logo-wrap historical-race-selected-team-brand">${logo}</div>`;
+  }
+  return `<div class="historical-race-selected-brand-logo-wrap">${manufacturerLogoHTML(record.manufacturer || "Unknown Manufacturer")}</div>`;
+}
+
+function athleteProfileBrandBanner(athlete) {
+  const isTeamSeries = ["F1", "MOTOGP"].includes(clean(athlete?.primarySeries || athlete?.class).toUpperCase());
+  const teamName = clean(athlete?.raceTeam);
+  let config, logoLabel;
+  if (isTeamSeries && teamName) {
+    logoLabel = "Race team";
+    if (isMotoGPKTMFactoryTeam({ series: athlete?.primarySeries || athlete?.class, division: athlete?.primarySeries || athlete?.class, riderRaceTeam: teamName })) {
+      const ktm = BRAND.KTM || {};
+      const team = raceTeamBrand(teamName) || {};
+      config = { ...ktm, color: team.color || ktm.color, image: brandImageSource("KTM"), fit: ktm.fit || "square" };
+    } else config = raceTeamBrand(teamName) || { color: "#344054", image: "", fit: "wide" };
+  } else {
+    logoLabel = "Manufacturer";
+    const manufacturer = clean(athlete?.manufacturer) || "Unknown Manufacturer";
+    const brand = BRAND[brandKey(manufacturer)] || {};
+    config = { ...brand, color: mcolor(manufacturer), image: brandImageSource(manufacturer) };
+  }
+  const color = config.color || "#6B7280";
+  const rgb = color.match(/^#([0-9a-f]{6})$/i)?.[1] || "6B7280";
+  const channels = [0, 2, 4].map(index => parseInt(rgb.slice(index, index + 2), 16));
+  const brightness = (channels[0] * 299 + channels[1] * 587 + channels[2] * 114) / 1000;
+  const ink = config.ink || (brightness > 160 ? "#111318" : "#FFFFFF");
+  const logoClass = config.fit === "square" ? "square" : config.fit === "wide" ? "wide" : "standard";
+  const image = config.image || "";
+  const fallback = config.fallbackImage || "";
+  // Keep the original series-specific logo, image source, fit and brand-colour banner;
+  // only the visible race-team/manufacturer name copy is omitted.
+  return `<div class="athlete-manufacturer-banner athlete-logo-only-banner" style="--athlete-mfr-color:${esc(color)};--athlete-mfr-ink:${ink}" aria-label="${logoLabel} logo"><div class="athlete-manufacturer-banner-brand">${image ? `<img class="athlete-manufacturer-logo ${logoClass}" src="${esc(image)}" ${fallback ? `data-fallback="${esc(fallback)}"` : ""} alt="${logoLabel} logo" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback='';}else{this.onerror=null;this.hidden=true;}">` : ""}</div></div>`;
+}
+function isPertaminaVR46Team(value) {
+  const key = norm(typeof value === "object" ? (value?.riderRaceTeam || value?.raceTeam || "") : value);
+  return key.includes("vr46") || key.includes("pertaminaenduro");
+}
+
+function historicalRaceTeamColor(teamName, savedColor = "", fallback = "") {
+  if (isPertaminaVR46Team(teamName)) return "#EFFF00";
+  if (/^#[0-9a-f]{6}$/i.test(String(savedColor || ""))) return String(savedColor);
+  return raceTeamBrand(teamName)?.color || fallback || "#6B7280";
 }
 
 function teamColor(record) {
-  const color = clean(record.riderTeamColorAtScoring || record.riderManufacturerColorAtScoring);
-  if (/^#[0-9a-f]{6}$/i.test(color)) return color;
+  const teamSeries = isTeamColorSeries(record) && clean(record.riderRaceTeam);
+  if (teamSeries) return historicalRaceTeamColor(record.riderRaceTeam, record.riderTeamColorAtScoring, historicalTeamBrandConfig(record)?.color || brandColor(record.manufacturer || ""));
+  const saved = clean(record.riderTeamColorAtScoring || record.riderManufacturerColorAtScoring);
+  if (/^#[0-9a-f]{6}$/i.test(saved)) return saved;
   return brandColor(record.manufacturer || "");
 }
 
@@ -273,12 +525,9 @@ function raceResultTable(records, selectedAthlete = null, sourceYear = "") {
       <td><div class="archive-race-athlete">${nameButton}</div></td>
       <td>${manufacturerBadge(record.manufacturer)}</td>
       <td>${scoreBonusText(record)}</td>
-      <td class="points">${Number(record.basePoints || 0).toLocaleString()}</td>
-      <td class="points">${Number(record.bonusPoints || 0).toLocaleString()}</td>
-      <td class="points"><strong>${Number(record.points || 0).toLocaleString()}</strong></td>
     </tr>`;
   }).join("");
-  return `<table><thead><tr><th>Position</th><th></th><th>Athlete</th><th>Brand</th><th>Bonuses</th><th>Finish Points</th><th>Bonus Points</th><th>Total Points</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table><thead><tr><th>Position</th><th></th><th>Athlete</th><th>Brand</th><th>Bonuses</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function fillSelect(select, options, placeholder, selected = "") {
@@ -361,26 +610,34 @@ function renderAthleteSeriesFilter() {
 function renderAthletes() {
   const search = clean($("athleteSearch").value).toLowerCase();
   const selectedSeries = $("athleteSeries").value;
+  const pointsById = new Map();
   const pointsByName = new Map();
   for (const record of state.database.scores) {
-    const key = norm(record.riderName || record.athleteName);
-    if (!key) continue;
-    pointsByName.set(key, (pointsByName.get(key) || 0) + Number(record.points || 0));
+    const score = Number(record.points || 0);
+    const riderId = clean(record.riderId);
+    const nameKey = norm(record.riderName || record.athleteName);
+    if (riderId) pointsById.set(riderId, (pointsById.get(riderId) || 0) + score);
+    if (nameKey) pointsByName.set(nameKey, (pointsByName.get(nameKey) || 0) + score);
   }
+  const seasonScoreFor = athlete => {
+    const riderId = clean(athlete.id);
+    if (riderId && pointsById.has(riderId)) return pointsById.get(riderId);
+    return pointsByName.get(norm(athlete.name)) || 0;
+  };
   const list = state.database.athletes.filter(athlete => {
     const series = athleteSeriesList(athlete);
     const haystack = [athlete.name, athlete.number, athlete.raceTeam, athlete.manufacturer, ...series].join(" ").toLowerCase();
     return (!search || haystack.includes(search)) && (!selectedSeries || series.some(value => norm(value) === norm(selectedSeries)));
-  }).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" }));
+  }).sort((a, b) => seasonScoreFor(b) - seasonScoreFor(a) || String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" }));
   const rows = list.map(athlete => {
     const primary = clean(athlete.primarySeries || athlete.class);
     const seriesText = athleteSeriesList(athlete).join(" · ") || "—";
-    const points = pointsByName.get(norm(athlete.name)) || 0;
     const recordCount = findAthleteScore(state.database, athlete).length;
+    // Preserve the original athlete-list number-plate treatment.
     const number = clean(athlete.number) ? `<span class="race-number" style="--number-color:#202331;--number-ink:#e4c16a">${esc(athlete.number)}</span>` : "";
-    return `<tr><td><button type="button" class="archive-athlete-link" data-open-athlete="${esc(athlete.id || "")}" data-open-athlete-name="${esc(athlete.name || "")}" data-open-athlete-class="${esc(primary)}">${number}<span>${esc(athlete.name || "Unknown athlete")}</span></button></td><td class="series">${esc(seriesText)}</td><td>${esc(athlete.raceTeam || "—")}</td><td>${manufacturerBadge(athlete.manufacturer || "Unknown Manufacturer")}</td><td class="points">${points.toLocaleString()}</td><td>${recordCount.toLocaleString()}</td></tr>`;
+    return `<tr><td><button type="button" class="archive-athlete-link" data-open-athlete="${esc(athlete.id || "")}" data-open-athlete-name="${esc(athlete.name || "")}" data-open-athlete-class="${esc(primary)}">${number}<span>${esc(athlete.name || "Unknown athlete")}</span></button></td><td class="series">${esc(seriesText)}</td><td>${manufacturerBadge(athlete.manufacturer || "Unknown Manufacturer")}</td><td>${recordCount.toLocaleString()}</td></tr>`;
   }).join("");
-  $("athleteTable").innerHTML = rows ? `<table><thead><tr><th>Athlete</th><th>Series</th><th>Race Team</th><th>Manufacturer</th><th>Season Points</th><th>Recorded Segments</th></tr></thead><tbody>${rows}</tbody></table>` : "";
+  $("athleteTable").innerHTML = rows ? `<table><thead><tr><th>Athlete</th><th>Series</th><th>Manufacturer</th><th>Recorded Segments</th></tr></thead><tbody>${rows}</tbody></table>` : "";
   $("athleteListCount").textContent = `${list.length.toLocaleString()} athletes · Season ${state.selectedYear}`;
   $("athleteEmpty").hidden = list.length > 0;
   if (!list.length) $("athleteEmpty").textContent = "No athletes match this search.";
@@ -506,33 +763,38 @@ function makeCareerHistory(athlete, seasons) {
     }
   }
   const ordered = sortHistory(records);
-  const totalPoints = ordered.reduce((sum, record) => sum + Number(record.points || 0), 0);
   const rounds = new Set(ordered.map(scoreRoundKey));
   const bySeries = new Map();
   for (const record of ordered) {
     const series = clean(record.series || record.riderClass || "Unknown");
     const division = clean(record.division || record.riderClass || "Unknown");
     const key = `${norm(series)}|${norm(division)}`;
-    if (!bySeries.has(key)) bySeries.set(key, { series, division, total: 0, rounds: new Set() });
+    if (!bySeries.has(key)) bySeries.set(key, { series, division, rounds: new Set(), segments: 0, podiums: 0 });
     const group = bySeries.get(key);
-    group.total += Number(record.points || 0);
     group.rounds.add(scoreRoundKey(record));
+    group.segments += 1;
+    if (Number(record.place) > 0 && Number(record.place) <= 3) group.podiums += 1;
   }
-  const averages = [...bySeries.values()].map(group => ({
-    ...group,
+  const breakdown = [...bySeries.values()].map(group => ({
+    series: group.series,
+    division: group.division,
     rounds: group.rounds.size,
-    average: group.rounds.size ? group.total / group.rounds.size : 0
+    segments: group.segments,
+    podiums: group.podiums
   })).sort((a, b) => a.series.localeCompare(b.series) || a.division.localeCompare(b.division));
-  const activeSeasonPoints = ordered.filter(record => Number(record.seasonYear) === Number(state.activeYear)).reduce((sum, record) => sum + Number(record.points || 0), 0);
-  return { records: ordered, totalPoints, rounds: rounds.size, average: rounds.size ? totalPoints / rounds.size : 0, averages, activeSeasonPoints, missingYears };
+  const podiums = ordered.filter(record => Number(record.place) > 0 && Number(record.place) <= 3).length;
+  return { records: ordered, rounds: rounds.size, segments: ordered.length, podiums, breakdown, missingYears };
 }
 
 function selectedAthleteBanner(record) {
   const color = teamColor(record);
-  const manufacturer = clean(record.manufacturer || "Unknown Manufacturer");
-  return `<div class="historical-race-selected-athlete" style="--historical-selected-brand-color:${esc(color)};--historical-selected-brand-ink:#fff">
+  const rgb = color.match(/^#([0-9a-f]{6})$/i)?.[1] || "6B7280";
+  const channels = [0, 2, 4].map(index => parseInt(rgb.slice(index, index + 2), 16));
+  const brightness = (channels[0] * 299 + channels[1] * 587 + channels[2] * 114) / 1000;
+  const ink = brightness > 160 ? "#111318" : "#FFFFFF";
+  return `<div class="historical-race-selected-athlete" style="--historical-selected-brand-color:${esc(color)};--historical-selected-brand-ink:${ink}">
     <div class="historical-race-selected-copy"><span>Selected athlete · ${esc(ordinalPlace(record.place))}</span><strong>${esc(record.riderName || "Unknown athlete")}</strong></div>
-    <div class="historical-race-selected-brand-logo-wrap"><span class="historical-race-selected-brand-fallback">${esc(manufacturer)}</span></div>
+    ${historicalSelectedBrandHTML(record)}
     <div class="historical-race-selected-number">${numberPlate(record)}</div>
   </div>`;
 }
@@ -545,8 +807,7 @@ function historyRow(record) {
     <td>${esc(record.seasonYear || "—")}</td><td class="series">${esc(series || "—")}</td><td>${esc(segment)}</td>
     <td>${numberPlate(record)}</td>
     <td><button type="button" class="archive-profile-event-link" data-profile-race-year="${esc(record.seasonYear)}" data-profile-race-id="${esc(record.id || "")}" data-profile-race-group="${esc(record.resultGroupId || "")}">${esc(eventLabel)} <span aria-hidden="true">↗</span></button></td>
-    <td>${esc(ordinalPlace(record.place))}</td><td>${scoreBonusText(record)}</td><td class="points">${Number(record.points || 0).toLocaleString()}</td>
-    <td>${esc(record.teamName || "Unrostered / Free Agent")}</td><td>${esc(formatDate(record.eventDate || record.recordedAt))}</td>
+    <td>${esc(ordinalPlace(record.place))}</td><td>${scoreBonusText(record)}</td><td>${esc(formatDate(record.eventDate || record.recordedAt))}</td>
   </tr>`;
 }
 
@@ -588,12 +849,12 @@ async function openAthleteProfile(athlete, sourceYear) {
   dialog._archiveAthlete = athlete;
   const currentDatabase = state.seasons.get(Number(sourceYear)) || state.database;
   const currentScores = findAthleteScore(currentDatabase, athlete);
-  const currentPoints = currentScores.reduce((sum, record) => sum + Number(record.points || 0), 0);
   dialog.innerHTML = `<div class="athlete-detail-shell">
-    <div class="archive-profile-banner"><strong>Kaiser Motorsports Results Archive</strong><span>Career scoring profile · ${esc(sourceYear)}</span></div>
-    <header class="athlete-detail-header"><div><p class="eyebrow">ATHLETE PROFILE</p><h2>${numberPlate({ riderNumber: athlete.number, division: athlete.primarySeries || athlete.class, riderClass: athlete.class, series: athlete.primarySeries || athlete.class, manufacturer: athlete.manufacturer })}<span>${esc(athlete.name || "Unknown athlete")}</span></h2><p class="athlete-detail-affiliations">${esc(athleteSeriesList(athlete).join(" · ") || "Series not listed")}</p></div><button type="button" class="athlete-detail-close" data-close-profile aria-label="Close athlete profile">Close ✕</button></header>
-    <div class="athlete-detail-meta"><span>${esc(athlete.raceTeam || "Race team not listed")}</span><span>${esc(athlete.manufacturer || "Manufacturer not listed")}</span></div>
-    <div class="athlete-detail-stats" id="archiveCareerStats"><div><strong>${currentPoints.toLocaleString()}</strong><span>${esc(sourceYear)} season points</span></div><div><strong>—</strong><span>Career average / round</span></div><div><strong>—</strong><span>Career rounds scored</span></div><div><strong>—</strong><span>Career scored segments</span></div></div>
+    ${athleteProfileBrandBanner(athlete)}
+    <div class="archive-profile-banner"><strong>Kaiser Motorsports Results Archive</strong><span>Athlete history · ${esc(sourceYear)}</span></div>
+    <header class="athlete-detail-header"><div><p class="eyebrow">ATHLETE PROFILE</p><h2><span id="athleteProfileNumber">${athleteProfileNumberPlateHTML(athlete, null)}</span><span>${esc(athlete.name || "Unknown athlete")}</span></h2><p class="athlete-detail-affiliations">${esc(athleteSeriesList(athlete).join(" · ") || "Series not listed")}</p></div><button type="button" class="athlete-detail-close" data-close-profile aria-label="Close athlete profile">Close ✕</button></header>
+    <div class="athlete-detail-meta"><span>Manufacturer: ${esc(athlete.manufacturer || "Not listed")}</span></div>
+    <div class="athlete-detail-stats" id="archiveCareerStats"><div><strong>${currentScores.length.toLocaleString()}</strong><span>${esc(sourceYear)} recorded segments</span></div><div><strong>—</strong><span>Career rounds</span></div><div><strong>—</strong><span>Career segments</span></div><div><strong>—</strong><span>Career podiums</span></div></div>
     <section class="athlete-detail-results archive-profile-results" id="archiveProfileResults"><div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3><span>All saved seasons</span></div><div class="archive-profile-loading">Loading the athlete's saved results across seasons…</div></section>
     <section class="athlete-race-detail archive-race-detail" id="athleteRaceDetail" hidden></section>
   </div>`;
@@ -606,16 +867,19 @@ async function openAthleteProfile(athlete, sourceYear) {
     });
     if (request !== state.profileRequest || !dialog.isConnected) return;
     const career = makeCareerHistory(athlete, seasons);
+    const mostRecentResult = career.records[0] || null;
+    const profileNumber = dialog.querySelector("#athleteProfileNumber");
+    if (profileNumber) profileNumber.innerHTML = athleteProfileNumberPlateHTML(athlete, mostRecentResult);
     const stats = dialog.querySelector("#archiveCareerStats");
-    stats.innerHTML = `<div><strong>${Number(career.activeSeasonPoints || 0).toLocaleString()}</strong><span>${esc(state.activeYear)} season points</span></div><div><strong>${Number(career.average || 0).toFixed(2)}</strong><span>Career average / round</span></div><div><strong>${Number(career.rounds || 0).toLocaleString()}</strong><span>Career rounds scored</span></div><div><strong>${Number(career.records.length || 0).toLocaleString()}</strong><span>Career scored segments</span></div>`;
-    const averages = career.averages.length ? `<div class="archive-career-breakdown"><h4>Career average by series and class</h4><div class="table"><table><thead><tr><th>Series</th><th>Class</th><th>Career Points</th><th>Rounds</th><th>Average / Round</th></tr></thead><tbody>${career.averages.map(item => `<tr><td>${esc(item.series)}</td><td>${esc(item.division)}</td><td class="points">${Number(item.total).toLocaleString()}</td><td>${item.rounds.toLocaleString()}</td><td class="points">${Number(item.average).toFixed(2)}</td></tr>`).join("")}</tbody></table></div></div>` : "";
+    stats.innerHTML = `<div><strong>${currentScores.length.toLocaleString()}</strong><span>${esc(sourceYear)} recorded segments</span></div><div><strong>${Number(career.rounds || 0).toLocaleString()}</strong><span>Career rounds</span></div><div><strong>${Number(career.segments || 0).toLocaleString()}</strong><span>Career segments</span></div><div><strong>${Number(career.podiums || 0).toLocaleString()}</strong><span>Career podiums</span></div>`;
+    const breakdown = career.breakdown.length ? `<div class="archive-career-breakdown"><h4>Career results by series and class</h4><div class="table"><table><thead><tr><th>Series</th><th>Class</th><th>Rounds</th><th>Recorded Segments</th><th>Podiums</th></tr></thead><tbody>${career.breakdown.map(item => `<tr><td>${esc(item.series)}</td><td>${esc(item.division)}</td><td>${item.rounds.toLocaleString()}</td><td>${item.segments.toLocaleString()}</td><td>${item.podiums.toLocaleString()}</td></tr>`).join("")}</tbody></table></div></div>` : "";
     const recent = career.records.slice(0, 10);
     const older = career.records.slice(10);
-    const columns = `<div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Points</th><th>Team at Scoring</th><th>Race Date</th></tr></thead><tbody>${recent.map(historyRow).join("")}</tbody></table></div>`;
-    const olderTable = older.length ? `<details class="historical-profile-season"><summary>Show ${older.length.toLocaleString()} older scored segment${older.length === 1 ? "" : "s"}</summary><div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Points</th><th>Team at Scoring</th><th>Race Date</th></tr></thead><tbody>${older.map(historyRow).join("")}</tbody></table></div></details>` : "";
+    const columns = `<div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${recent.map(historyRow).join("")}</tbody></table></div>`;
+    const olderTable = older.length ? `<details class="historical-profile-season"><summary>Show ${older.length.toLocaleString()} older scored segment${older.length === 1 ? "" : "s"}</summary><div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${older.map(historyRow).join("")}</tbody></table></div></details>` : "";
     const warning = career.missingYears.length ? `<p class="muted">Some season files could not be loaded: ${career.missingYears.join(", ")}. Displayed career totals include the seasons that were available.</p>` : "";
-    const resultBlock = career.records.length ? `${averages}${columns}${olderTable}` : '<p class="muted">No scored race results have been recorded for this athlete in the saved seasons.</p>';
-    dialog.querySelector("#archiveProfileResults").innerHTML = `<div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3><span>${career.records.length.toLocaleString()} results · ${new Set(career.records.map(record => record.seasonYear)).size} seasons</span></div>${resultBlock}${warning}<p class="archive-career-footnote">Career average = points across all saved seasons divided by unique event rounds scored. Multiple motos and qualifying sessions at the same event count as one round. Team totals remain season-specific.</p>`;
+    const resultBlock = career.records.length ? `${breakdown}${columns}${olderTable}` : '<p class="muted">No scored race results have been recorded for this athlete in the saved seasons.</p>';
+    dialog.querySelector("#archiveProfileResults").innerHTML = `<div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3><span>${career.records.length.toLocaleString()} results · ${new Set(career.records.map(record => record.seasonYear)).size} seasons</span></div>${resultBlock}${warning}<p class="archive-career-footnote">Rounds count each scheduled event once within a series, even when multiple motos or qualifying sessions are recorded.</p>`;
   } catch (error) {
     if (request !== state.profileRequest || !dialog.isConnected) return;
     dialog.querySelector("#archiveProfileResults").innerHTML = `<div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3></div><p class="muted">${esc(error.message || "The athlete history could not be loaded.")}</p>`;

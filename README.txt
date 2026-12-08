@@ -5,7 +5,8 @@ This is a separate, read-only website for browsing recorded race results and ath
 
 WHAT IT DOES
 ------------
-- Uses the same Kaiser Family Fantasy SMX stylesheet, racing background and logo assets as the supplied league website.
+- Uses the same Kaiser Family Fantasy SMX stylesheet, racing background, header mark and complete bundled logo asset set as the supplied league website.
+- Reuses the original manufacturer logo mappings and the original F1/MotoGP race-team logo mappings, colours and sizing rules; local team-mark fallbacks are included for remote logo hosts.
 - Displays race classifications by season, series, division, event and scoring session.
 - Shows finish points, bonus points, total points, recorded bonuses, scoring-time number plates, rider/team colors and manufacturer labels.
 - Includes an athlete directory for each season.
