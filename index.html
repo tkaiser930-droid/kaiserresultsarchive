@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c0d12">
+  <meta name="description" content="Kaiser Motorsports Results Archive — race results and athlete scoring history across every saved season.">
+  <title>Kaiser Motorsports Results Archive</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="archive.css">
+</head>
+<body data-page="archive">
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Kaiser Motorsports Results Archive home">
+      <img class="brand-logo-mark" src="assets/logo/kaiser-family-fantasy-smx-mark.png" alt="" width="78" height="44">
+      <span class="brand-wordmark">
+        <span class="brand-kicker">KAISER MOTORSPORTS</span>
+        <strong>RESULTS <b>ARCHIVE</b></strong>
+      </span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a href="#race-results" class="archive-nav-link active" data-view-link="races">Race Results</a>
+      <a href="#athlete-history" class="archive-nav-link" data-view-link="athletes">Athlete History</a>
+      <a href="https://github.com/tkaiser930-droid/LeagueSave" target="_blank" rel="noopener">LeagueSave Repository ↗</a>
+    </nav>
+  </header>
+  <div class="archive-status" id="archiveStatus" role="status" aria-live="polite">
+    <span class="status-dot"></span><span id="archiveStatusText">Connecting to LeagueSave…</span>
+    <button type="button" id="refreshArchive" class="status-refresh">Refresh data</button>
+  </div>
+
+  <main class="wrap archive-wrap">
+    <section class="archive-hero">
+      <div>
+        <p class="eyebrow">OFFICIAL LEAGUE DATA · HISTORICAL RESULTS</p>
+        <h1>Kaiser Motorsports<br><em>Results Archive</em></h1>
+        <p>Explore recorded race results, scoring sessions and athlete history from every season saved in the LeagueSave repository.</p>
+      </div>
+      <aside class="archive-metrics" aria-label="Archive statistics">
+        <div><strong id="metricSeasons">—</strong><span>Seasons</span></div>
+        <div><strong id="metricEvents">—</strong><span>Scored sessions</span></div>
+        <div><strong id="metricAthletes">—</strong><span>Athletes</span></div>
+        <div><strong id="metricRaces">—</strong><span>Scoring records</span></div>
+      </aside>
+    </section>
+
+    <section id="race-results" class="archive-view">
+      <div class="archive-section-heading">
+        <div><p class="eyebrow">RESULTS DATABASE</p><h2>Race Results</h2><p class="muted">Choose a season, series and session to open the complete classification. Search within the selected results to find a rider or driver.</p></div>
+        <span class="archive-live-label"><span></span> Live from GitHub</span>
+      </div>
+      <section class="panel archive-filter-panel">
+        <div class="archive-filter-grid">
+          <label>Season<select id="raceSeason" aria-label="Season"></select></label>
+          <label>Series<select id="raceSeries" aria-label="Series"><option value="">All series</option></select></label>
+          <label>Class / Division<select id="raceDivision" aria-label="Class or division"><option value="">All classes</option></select></label>
+          <label>Event / Session<select id="raceEvent" aria-label="Event and session"></select></label>
+        </div>
+        <div class="archive-search-row">
+          <label class="archive-search-label">Find an athlete in this result<input id="raceSearch" type="search" placeholder="Search rider / driver name or number…" autocomplete="off"></label>
+          <button type="button" class="btn alt" id="clearRaceSearch">Clear search</button>
+        </div>
+      </section>
+      <section class="panel archive-results-panel">
+        <div id="raceSummary" class="race-summary"><p class="muted">Loading saved season results…</p></div>
+        <div id="raceResults" class="table historical-race-results-table archive-race-table"></div>
+        <p id="raceEmpty" class="muted archive-empty" hidden>No scored sessions match the current filters.</p>
+      </section>
+    </section>
+
+    <section id="athlete-history" class="archive-view" hidden>
+      <div class="archive-section-heading">
+        <div><p class="eyebrow">ATHLETE DATABASE</p><h2>Athlete History</h2><p class="muted">Search the athletes in a saved season, then open a profile to view results, career averages and each complete race classification.</p></div>
+      </div>
+      <section class="panel">
+        <div class="archive-filter-grid athlete-filter-grid">
+          <label>Season<select id="athleteSeason" aria-label="Athlete season"></select></label>
+          <label>Series<select id="athleteSeries"><option value="">All series</option></select></label>
+          <label class="athlete-search-field">Search athlete<input id="athleteSearch" type="search" placeholder="Name, number, race team or manufacturer…" autocomplete="off"></label>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="athlete-list-heading"><h3 id="athleteListHeading">Athletes</h3><span id="athleteListCount" class="muted"></span></div>
+        <div id="athleteTable" class="table"></div>
+        <p id="athleteEmpty" class="muted archive-empty" hidden>No athletes match this search.</p>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="athleteDetailDialog" class="athlete-detail-dialog"></dialog>
+  <footer>Kaiser Motorsports Results Archive <span>Read-only archive · Source: tkaiser930-droid/LeagueSave</span></footer>
+  <script src="archive.js" defer></script>
+</body>
+</html>

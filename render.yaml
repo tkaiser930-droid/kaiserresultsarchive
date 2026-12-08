@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: kaiser-motorsports-results-archive
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/archive/health
+    envVars:
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: GITHUB_REPOSITORY
+        value: tkaiser930-droid/LeagueSave
+      - key: GITHUB_BRANCH
+        value: main
+      - key: NODE_VERSION
+        value: 22
