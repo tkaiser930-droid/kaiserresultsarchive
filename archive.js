@@ -683,6 +683,55 @@ function findAthleteScore(database, athlete) {
   });
 }
 
+// The athlete directory's number badge reflects the latest scored snapshot for
+// the class currently being viewed. Keep the lookup class-specific so a newer
+// result in another class cannot change the selected class's plate styling.
+function latestAthleteClassResult(database, athlete, className) {
+  const classKey = norm(className || athleteClassForDisplay(athlete));
+  if (!classKey) return null;
+  const matching = findAthleteScore(database, athlete).filter(record => {
+    const recordClass = clean(record.division || record.riderClass || record.athleteClass || record.class);
+    return norm(recordClass) === classKey;
+  });
+  matching.sort((a, b) => {
+    const dateDifference = (Date.parse(b.eventDate || "") || 0) - (Date.parse(a.eventDate || "") || 0);
+    if (dateDifference) return dateDifference;
+    const recordedDifference = (Date.parse(b.recordedAt || "") || 0) - (Date.parse(a.recordedAt || "") || 0);
+    if (recordedDifference) return recordedDifference;
+    return Number(b.round || 0) - Number(a.round || 0);
+  });
+  return matching[0] || null;
+}
+
+function athleteDirectoryNumberPlateHTML(athlete, className, database) {
+  const displayClass = athleteClassForDisplay(athlete, className);
+  const displayNumber = athleteNumberForClass(athlete, displayClass);
+  if (!displayNumber) return '<span class="race-number-slot" aria-hidden="true"></span>';
+
+  const latestResult = latestAthleteClassResult(database, athlete, displayClass);
+  if (latestResult) {
+    return athleteHistoryNumberPlateHTML(athlete, {
+      ...latestResult,
+      // The source site's directory uses the selected class's saved number;
+      // never let an old result snapshot replace that filtered number.
+      riderNumber: displayNumber,
+      division: displayClass,
+      riderClass: displayClass
+    });
+  }
+
+  // Riders without a scored result in this season/class keep the normal class
+  // plate treatment instead of inheriting a champion/leader state elsewhere.
+  return numberPlate({
+    riderNumber: displayNumber,
+    division: displayClass,
+    riderClass: displayClass,
+    series: seriesForDivision(displayClass),
+    manufacturer: clean(athlete.manufacturer),
+    nationality: clean(athlete.nationality)
+  });
+}
+
 function athleteSeriesList(athlete) {
   return [...new Set([clean(athlete.primarySeries || athlete.class), ...(Array.isArray(athlete.secondarySeries) ? athlete.secondarySeries : [])].filter(Boolean))];
 }
@@ -787,10 +836,9 @@ function renderAthletes() {
     const displayClass = athleteClassForDisplay(athlete, selectedSeries);
     const seriesText = athleteSeriesList(athlete).join(" · ") || "—";
     const recordCount = findAthleteScore(state.database, athlete).length;
-    // Preserve the original athlete-list number plate colours while using the
-    // selected class's actual number (including saved secondary numbers).
-    const displayNumber = athleteNumberForClass(athlete, displayClass);
-    const number = displayNumber ? `<span class="race-number" style="--number-color:#202331;--number-ink:#e4c16a">${esc(displayNumber)}</span>` : "";
+    // Match the original site's class-specific number and apply the latest
+    // scoring-time points-leader/champion plate styling for that same class.
+    const number = athleteDirectoryNumberPlateHTML(athlete, displayClass, state.database);
     return `<tr><td><button type="button" class="archive-athlete-link" data-open-athlete="${esc(athlete.id || "")}" data-open-athlete-name="${esc(athlete.name || "")}" data-open-athlete-class="${esc(displayClass)}">${athleteFlagPairHTML(athlete.nationality, athlete.nationalityRegion)}${number}<span class="archive-athlete-name-label">${esc(athlete.name || "Unknown athlete")}</span></button></td><td class="series">${esc(seriesText)}</td><td>${manufacturerBadge(athlete.manufacturer || "Unknown Manufacturer")}</td><td>${recordCount.toLocaleString()}</td></tr>`;
   }).join("");
   $("athleteTable").innerHTML = rows ? `<table><thead><tr><th>Athlete</th><th>Series</th><th>Manufacturer</th><th>Recorded Segments</th></tr></thead><tbody>${rows}</tbody></table>` : "";
