@@ -23,8 +23,13 @@ assert.match(js, /logoLabel = "Race team"/);
 assert.match(js, /brandImageSource\("KTM"\)/);
 assert.match(js, /function numberPlate\(record\)/);
 assert.match(js, /function plateColors\(record\)/);
-// Keep the exact original Triumph square badge from the source site; do not redraw or substitute artwork.
-assert.match(js, /Triumph:\{color:"#111111",logo:"triumph",image:"https:\/\/lirp\.cdn-website\.com\/072a18a0\/dms3rep\/multi\/opt\/triumph-logo-640w\.jpg",fit:"square"\}/);
+// Keep the original Triumph asset byte-for-byte and its original square fit.
+// The archive loads it through a same-origin proxy because direct remote image
+// requests fail on the archive host even though the same asset works on the main site.
+assert.match(js, /Triumph:\{color:"#111111",logo:"triumph",image:"\/api\/archive\/assets\/triumph-logo\.jpg",fit:"square"\}/);
+const serverSource = fs.readFileSync(path.join(root, "server.js"), "utf8");
+assert.match(serverSource, /TRIUMPH_LOGO_SOURCE = "https:\/\/lirp\.cdn-website\.com\/072a18a0\/dms3rep\/multi\/opt\/triumph-logo-640w\.jpg"/);
+assert.match(serverSource, /serveTriumphLogo/);
 assert.match(fs.readFileSync(path.join(root, "styles.css"), "utf8"), /\.athlete-manufacturer-logo\.square\{width:76px;height:76px/);
 
 assert.match(html, /assets\/logo\/kaiser-family-fantasy-smx-mark\.png/);
