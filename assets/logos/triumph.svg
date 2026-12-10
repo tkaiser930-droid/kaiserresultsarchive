@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 150" role="img" aria-labelledby="title desc">
+  <title id="title">Triumph Motorcycles logo</title>
+  <desc id="desc">Black Triumph wordmark with its curved underline and triangular T emblem.</desc>
+  <g fill="#111111">
+    <text x="8" y="99" font-family="Arial Black, Helvetica, Arial, sans-serif" font-size="96" font-weight="900" letter-spacing="-5">TRIUMPH</text>
+    <path d="M105 105 C176 153 314 153 407 104" fill="none" stroke="#111111" stroke-width="8" stroke-linecap="round"/>
+    <path d="M444 15 H548 V95 L496 141 L444 95 Z"/>
+  </g>
+  <path d="M465 37 H527 V50 H504 V111 H488 V50 H465 Z" fill="#FFFFFF"/>
+  <path d="M477 64 H515 V77 H477 Z" fill="#FFFFFF"/>
+</svg>

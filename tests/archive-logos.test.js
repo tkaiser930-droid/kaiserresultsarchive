@@ -23,6 +23,12 @@ assert.match(js, /logoLabel = "Race team"/);
 assert.match(js, /brandImageSource\("KTM"\)/);
 assert.match(js, /function numberPlate\(record\)/);
 assert.match(js, /function plateColors\(record\)/);
+// Triumph's manufacturer wordmark is bundled locally and treated as a horizontal logo.
+assert.match(js, /Triumph:\{color:"#111111",logo:"triumph",image:"assets\/logos\/triumph\.svg",fit:"wide"\}/);
+assert.ok(fs.existsSync(path.join(root, "assets/logos/triumph.svg")), "Missing bundled Triumph logo");
+const triumphSvg = fs.readFileSync(path.join(root, "assets/logos/triumph.svg"), "utf8");
+assert.match(triumphSvg, /<svg[^>]+viewBox="0 0 560 150"/);
+assert.match(triumphSvg, /TRIUMPH/);
 
 assert.match(html, /assets\/logo\/kaiser-family-fantasy-smx-mark\.png/);
 
