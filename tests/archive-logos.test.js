@@ -23,12 +23,9 @@ assert.match(js, /logoLabel = "Race team"/);
 assert.match(js, /brandImageSource\("KTM"\)/);
 assert.match(js, /function numberPlate\(record\)/);
 assert.match(js, /function plateColors\(record\)/);
-// Triumph's manufacturer wordmark is bundled locally and treated as a horizontal logo.
-assert.match(js, /Triumph:\{color:"#111111",logo:"triumph",image:"assets\/logos\/triumph\.svg",fit:"wide"\}/);
-assert.ok(fs.existsSync(path.join(root, "assets/logos/triumph.svg")), "Missing bundled Triumph logo");
-const triumphSvg = fs.readFileSync(path.join(root, "assets/logos/triumph.svg"), "utf8");
-assert.match(triumphSvg, /<svg[^>]+viewBox="0 0 560 150"/);
-assert.match(triumphSvg, /TRIUMPH/);
+// Keep the exact original Triumph square badge from the source site; do not redraw or substitute artwork.
+assert.match(js, /Triumph:\{color:"#111111",logo:"triumph",image:"https:\/\/lirp\.cdn-website\.com\/072a18a0\/dms3rep\/multi\/opt\/triumph-logo-640w\.jpg",fit:"square"\}/);
+assert.match(fs.readFileSync(path.join(root, "styles.css"), "utf8"), /\.athlete-manufacturer-logo\.square\{width:76px;height:76px/);
 
 assert.match(html, /assets\/logo\/kaiser-family-fantasy-smx-mark\.png/);
 
