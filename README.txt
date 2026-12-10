@@ -12,7 +12,7 @@ WHAT IT DOES
 - Includes an athlete directory for each season.
 - Opens an athlete profile with recent recorded results, career average per round, rounds scored, results by series/class and an expandable older-results table.
 - Lets users open a historical session from an athlete profile and see the full classification with that athlete highlighted.
-- Reads season-index.json and the individual league-data/seasons/YYYY.json files from GitHub. It does not copy, alter or write to LeagueSave.
+- Reads league-data/season-index.json and the individual league-data/seasons/YYYY.json.gz files from GitHub. Gzip-compressed season snapshots are decompressed on the archive server; older plain YYYY.json files remain supported as a fallback. It does not copy, alter or write to LeagueSave.
 
 GITHUB CONNECTION
 -----------------
@@ -52,5 +52,5 @@ TROUBLESHOOTING
 - A 503 or "missing GitHub connection settings" means GITHUB_TOKEN is not set on the archive hosting service.
 - A GitHub 401 means the token is invalid or expired.
 - A GitHub 403 means the token does not have Contents: Read permission for LeagueSave.
-- A GitHub 404 means the repository, branch or season file path was not found. The configured paths are league-data/season-index.json and league-data/seasons/YYYY.json.
+- A GitHub 404 means the repository, branch or season file path was not found. The configured paths are league-data/season-index.json and league-data/seasons/YYYY.json.gz. The archive falls back to the legacy league-data/seasons/YYYY.json path when a compressed season file is not present.
 - The page defaults to the newest season with recorded scores. If the current season has no scores yet, it automatically opens the most recent prior season that does.

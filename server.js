@@ -4,6 +4,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { URL } = require("url");
+const zlib = require("node:zlib");
 
 const ROOT = __dirname;
 
@@ -101,11 +102,34 @@ async function githubJsonFile(repositoryPath) {
       error.status = response.status === 404 ? 404 : response.status >= 500 ? 502 : response.status;
       throw error;
     }
-    const raw = await response.text();
+    // LeagueSave now stores season snapshots as gzip-compressed JSON files
+    // (YYYY.json.gz). Request raw bytes and inspect the gzip signature instead
+    // of trusting the filename or Content-Type; this also keeps plain JSON files
+    // and GitHub's occasional base64 Contents API envelope readable.
+    const rawBytes = Buffer.from(await response.arrayBuffer());
+    let storedBytes = rawBytes;
     let data;
-    try { data = JSON.parse(raw); }
-    catch {
-      const error = new Error(`GitHub returned an unreadable JSON file at ${repositoryPath}.`);
+    try {
+      if (storedBytes.length >= 2 && storedBytes[0] === 0x1f && storedBytes[1] === 0x8b) {
+        storedBytes = zlib.gunzipSync(storedBytes, { maxOutputLength: 64 * 1024 * 1024 });
+      }
+      let text = storedBytes.toString("utf8");
+      data = JSON.parse(text);
+
+      // Be tolerant if GitHub supplies its normal Contents API JSON envelope
+      // instead of raw file bytes for a compressed or plain repository file.
+      if (data && data.type === "file" && typeof data.content === "string") {
+        if (data.encoding === "base64") storedBytes = Buffer.from(data.content.replace(/\s/g, ""), "base64");
+        else if (data.encoding === "utf-8") storedBytes = Buffer.from(data.content, "utf8");
+        else throw new Error(`Unsupported GitHub file encoding: ${data.encoding || "missing"}`);
+        if (storedBytes.length >= 2 && storedBytes[0] === 0x1f && storedBytes[1] === 0x8b) {
+          storedBytes = zlib.gunzipSync(storedBytes, { maxOutputLength: 64 * 1024 * 1024 });
+        }
+        data = JSON.parse(storedBytes.toString("utf8"));
+      }
+      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Expected a JSON object.");
+    } catch (decodeError) {
+      const error = new Error(`GitHub returned an unreadable season JSON file at ${repositoryPath}: ${decodeError.message || "invalid JSON"}`);
       error.status = 502;
       throw error;
     }
@@ -179,7 +203,25 @@ async function handle(req, res) {
   if (url.pathname === "/api/archive/season") {
     const year = Number(url.searchParams.get("year"));
     if (!validYear(year)) return send(res, 400, { error: "A season year from 2010 through 2099 is required." });
-    const database = await githubJsonFile(`${SEASON_DIRECTORY}/${year}.json`);
+    let database;
+    const compressedPath = `${SEASON_DIRECTORY}/${year}.json.gz`;
+    const legacyPath = `${SEASON_DIRECTORY}/${year}.json`;
+    try {
+      // New LeagueSave format: gzip-compressed JSON. Prefer this file whenever
+      // it exists so the archive follows the same source the league now writes.
+      database = await githubJsonFile(compressedPath);
+    } catch (error) {
+      if (Number(error.status) !== 404) throw error;
+      // Backward compatibility for seasons that have not yet been migrated.
+      try {
+        database = await githubJsonFile(legacyPath);
+      } catch (legacyError) {
+        if (Number(legacyError.status) !== 404) throw legacyError;
+        const missing = new Error(`No saved season file was found for ${year}. Checked ${compressedPath} and ${legacyPath}.`);
+        missing.status = 404;
+        throw missing;
+      }
+    }
     return send(res, 200, database);
   }
 

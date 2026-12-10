@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
+const zlib = require("node:zlib");
 
 const root = path.resolve(__dirname, "..");
 const read = file => fs.readFileSync(path.join(root, file), "utf8");
@@ -21,6 +22,9 @@ assert.doesNotMatch(html, /href="https:\/\/github\.com\/tkaiser930-droid\/League
 assert.match(server, /DEFAULT_REPOSITORY = "tkaiser930-droid\/LeagueSave"/);
 assert.match(server, /SEASON_INDEX_PATH = "league-data\/season-index\.json"/);
 assert.match(server, /SEASON_DIRECTORY = "league-data\/seasons"/);
+assert.match(server, /\$\{year\}\.json\.gz/);
+assert.match(server, /gunzipSync/);
+assert.match(server, /legacyPath/);
 assert.match(server, /GITHUB_TOKEN/);
 assert.match(server, /req\.method !== "GET" && req\.method !== "HEAD"/);
 assert.match(server, /This archive is read-only/);
@@ -69,14 +73,44 @@ for (const required of [
 
 async function integrationCheck() {
   const port = 19000 + (process.pid % 1000);
+  const compressedSeason = {
+    version: 1,
+    seasonYear: 2026,
+    archived: true,
+    state: {
+      kaiserFantasyAthletes: [{ id: "r1", name: "Compressed Rider" }],
+      kaiserFantasyScores: [{ id: "s1", resultGroupId: "g1", riderId: "r1", riderName: "Compressed Rider", seasonYear: 2026, place: 1, points: 25 }],
+      kaiserFantasySchedule: []
+    }
+  };
+  const legacySeason = {
+    version: 1,
+    seasonYear: 2025,
+    archived: true,
+    state: {
+      kaiserFantasyAthletes: [{ id: "r2", name: "Legacy Rider" }],
+      kaiserFantasyScores: [{ id: "s2", resultGroupId: "g2", riderId: "r2", riderName: "Legacy Rider", seasonYear: 2025, place: 2, points: 22 }],
+      kaiserFantasySchedule: []
+    }
+  };
+  const compressedBase64 = zlib.gzipSync(Buffer.from(JSON.stringify(compressedSeason))).toString("base64");
+  const legacyJson = JSON.stringify(legacySeason);
   const mockServer = `
+    const requestedPaths = [];
     global.fetch = async (input) => {
       const url = new URL(input);
+      requestedPaths.push(url.pathname);
       if (url.pathname.endsWith('/season-index.json')) {
-        return new Response(JSON.stringify({ activeYear: 2027, seasons: { '2026': { year: 2026, archived: true }, '2027': { year: 2027, archived: false } } }), { status: 200 });
+        return new Response(JSON.stringify({ activeYear: 2027, seasons: { '2025': { year: 2025, archived: true }, '2026': { year: 2026, archived: true }, '2027': { year: 2027, archived: false } } }), { status: 200 });
       }
-      if (url.pathname.endsWith('/seasons/2026.json')) {
-        return new Response(JSON.stringify({ version: 1, seasonYear: 2026, archived: true, state: { kaiserFantasyAthletes: [{ id: 'r1', name: 'Test Rider' }], kaiserFantasyScores: [{ id: 's1', resultGroupId: 'g1', riderId: 'r1', riderName: 'Test Rider', seasonYear: 2026, place: 1, points: 25 }], kaiserFantasySchedule: [] } }), { status: 200 });
+      if (url.pathname.endsWith('/seasons/2026.json.gz')) {
+        return new Response(Buffer.from(${JSON.stringify(compressedBase64)}, 'base64'), { status: 200, headers: { 'Content-Type': 'application/gzip' } });
+      }
+      if (url.pathname.endsWith('/seasons/2025.json.gz')) {
+        return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+      }
+      if (url.pathname.endsWith('/seasons/2025.json')) {
+        return new Response(${JSON.stringify(legacyJson)}, { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
     };
@@ -112,11 +146,17 @@ async function integrationCheck() {
     assert.equal(index.activeYear, 2027);
     assert.ok(index.seasons["2026"]);
 
-    const seasonResponse = await fetch(`${base}/api/archive/season?year=2026`);
-    assert.equal(seasonResponse.status, 200);
-    const season = await seasonResponse.json();
-    assert.equal(season.seasonYear, 2026);
-    assert.equal(season.state.kaiserFantasyScores[0].riderName, "Test Rider");
+    const compressedResponse = await fetch(`${base}/api/archive/season?year=2026`);
+    assert.equal(compressedResponse.status, 200);
+    const compressedResult = await compressedResponse.json();
+    assert.equal(compressedResult.seasonYear, 2026);
+    assert.equal(compressedResult.state.kaiserFantasyScores[0].riderName, "Compressed Rider", "the archive decompresses the new gzip-compressed season save");
+
+    const legacyResponse = await fetch(`${base}/api/archive/season?year=2025`);
+    assert.equal(legacyResponse.status, 200);
+    const legacyResult = await legacyResponse.json();
+    assert.equal(legacyResult.seasonYear, 2025);
+    assert.equal(legacyResult.state.kaiserFantasyScores[0].riderName, "Legacy Rider", "the archive still falls back to historical plain JSON files");
 
     const invalidYear = await fetch(`${base}/api/archive/season?year=2009`);
     assert.equal(invalidYear.status, 400);
@@ -128,7 +168,6 @@ async function integrationCheck() {
     child.kill("SIGTERM");
   }
 }
-
 integrationCheck().then(() => {
   console.log("Archive structure and repository API integration checks passed.");
 }).catch(error => {
