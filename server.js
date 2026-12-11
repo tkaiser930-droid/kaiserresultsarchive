@@ -38,14 +38,6 @@ const RESPONSE_TIMEOUT_MS = Math.max(10000, Math.min(120000, Number(process.env.
 const cache = new Map();
 const inFlight = new Map();
 
-// Serve the exact Triumph image used by the original league site through the
-// archive origin. This preserves the source artwork byte-for-byte while
-// avoiding the archive browser's direct third-party image-load failure.
-const TRIUMPH_LOGO_SOURCE = "https://lirp.cdn-website.com/072a18a0/dms3rep/multi/opt/triumph-logo-640w.jpg";
-const TRIUMPH_LOGO_CACHE_MS = 24 * 60 * 60 * 1000;
-let triumphLogoCache = null;
-let triumphLogoInFlight = null;
-
 function send(res, status, payload, extraHeaders = {}) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -149,70 +141,6 @@ async function githubJsonFile(repositoryPath) {
   finally { inFlight.delete(cacheKey); }
 }
 
-async function loadTriumphLogoBytes() {
-  if (triumphLogoCache && Date.now() - triumphLogoCache.loadedAt < TRIUMPH_LOGO_CACHE_MS) {
-    return triumphLogoCache.bytes;
-  }
-  if (triumphLogoInFlight) return triumphLogoInFlight;
-
-  triumphLogoInFlight = (async () => {
-    let response;
-    try {
-      response = await fetch(TRIUMPH_LOGO_SOURCE, {
-        headers: {
-          Accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-          // Use the main league site's origin as the referrer, matching the
-          // site where this original, unmodified asset is already in use.
-          Referer: "https://kaiserleague.onrender.com/",
-          "User-Agent": "Mozilla/5.0 (compatible; Kaiser-Motorsports-Archive/1.0)"
-        },
-        signal: AbortSignal.timeout(15000)
-      });
-    } catch (error) {
-      const wrapped = new Error(`Could not retrieve the original Triumph logo: ${error.message || "network error"}`);
-      wrapped.status = 502;
-      throw wrapped;
-    }
-    if (!response.ok) {
-      const error = new Error(`The original Triumph logo source returned HTTP ${response.status}.`);
-      error.status = 502;
-      throw error;
-    }
-    const contentType = String(response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-    if (contentType && !contentType.startsWith("image/")) {
-      const error = new Error("The original Triumph logo source did not return an image.");
-      error.status = 502;
-      throw error;
-    }
-    const bytes = Buffer.from(await response.arrayBuffer());
-    // The source is a JPG. Check the JPEG signature so an HTML block page can
-    // never be mistaken for the logo and cached as a successful image response.
-    if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) {
-      const error = new Error("The original Triumph logo source returned invalid JPEG data.");
-      error.status = 502;
-      throw error;
-    }
-    triumphLogoCache = { bytes, loadedAt: Date.now() };
-    return bytes;
-  })();
-
-  try { return await triumphLogoInFlight; }
-  finally { triumphLogoInFlight = null; }
-}
-
-async function serveTriumphLogo(req, res) {
-  const bytes = await loadTriumphLogoBytes();
-  res.writeHead(200, {
-    "Content-Type": "image/jpeg",
-    "Content-Length": bytes.length,
-    "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
-    "X-Content-Type-Options": "nosniff",
-    "Cross-Origin-Resource-Policy": "same-origin"
-  });
-  if (req.method === "HEAD") res.end();
-  else res.end(bytes);
-}
-
 function validYear(value) {
   const year = Number(value);
   return Number.isInteger(year) && year >= 2010 && year <= 2099;
@@ -259,10 +187,6 @@ function serveStatic(req, res, pathname) {
 async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: "This archive is read-only." }, { Allow: "GET, HEAD" });
-
-  if (url.pathname === "/api/archive/assets/triumph-logo.jpg") {
-    return serveTriumphLogo(req, res);
-  }
 
   if (url.pathname === "/api/archive/health") {
     return send(res, 200, { ok: true, configured: validConfig(), repository: REPOSITORY, branch: BRANCH, cacheTtlSeconds: Math.round(CACHE_TTL_MS / 1000) });

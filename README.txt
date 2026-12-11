@@ -55,11 +55,10 @@ TROUBLESHOOTING
 - A GitHub 404 means the repository, branch or season file path was not found. The configured paths are league-data/season-index.json and league-data/seasons/YYYY.json.gz. The archive falls back to the legacy league-data/seasons/YYYY.json path when a compressed season file is not present.
 - The page defaults to the newest season with recorded scores. If the current season has no scores yet, it automatically opens the most recent prior season that does.
 
-Triumph logo note
------------------
-The Triumph logo remains the exact original square JPG used by the main Kaiser
-Family Fantasy SMX site. The archive serves the original image bytes through
-/api/archive/assets/triumph-logo.jpg from its own origin. This avoids the
-archive browser's direct third-party image request issue without redrawing,
-recolouring, cropping, or replacing the original artwork. The server caches
-the image for 24 hours and validates that the upstream response is JPEG data.
+Triumph logo
+The Triumph mapping is identical to the original league site: the browser loads
+the original JPG directly from the original image URL. The logo artwork, source,
+and square fit are not modified or proxied by this archive.
+
+
+Triumph manufacturer logo: the original black Triumph artwork is bundled locally at assets/logos/triumph-logo.png and is used with the original square sizing. This avoids relying on the external CDN URL that returned 404. The artwork itself is not redrawn or recoloured.

@@ -30,9 +30,6 @@ assert.match(server, /req\.method !== "GET" && req\.method !== "HEAD"/);
 assert.match(server, /This archive is read-only/);
 assert.match(server, /\/api\/archive\/seasons/);
 assert.match(server, /\/api\/archive\/season/);
-assert.match(server, /\/api\/archive\/assets\/triumph-logo\.jpg/);
-assert.match(server, /TRIUMPH_LOGO_SOURCE/);
-assert.match(client, /image:"\/api\/archive\/assets\/triumph-logo\.jpg"/);
 
 assert.match(client, /resultGroupId/);
 assert.match(client, /makeCareerHistory/);
@@ -98,16 +95,11 @@ async function integrationCheck() {
   };
   const compressedBase64 = zlib.gzipSync(Buffer.from(JSON.stringify(compressedSeason))).toString("base64");
   const legacyJson = JSON.stringify(legacySeason);
-  const originalTriumphJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0xff, 0xd9]);
   const mockServer = `
     const requestedPaths = [];
     global.fetch = async (input, options = {}) => {
       const url = new URL(input);
       requestedPaths.push(url.pathname);
-      if (url.hostname === 'lirp.cdn-website.com') {
-        if (options.headers?.Referer !== 'https://kaiserleague.onrender.com/') throw new Error('Original main-site referrer was not supplied to the asset source');
-        return new Response(Buffer.from(${JSON.stringify(originalTriumphJpeg.toString('base64'))}, 'base64'), { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
-      }
       if (url.pathname.endsWith('/season-index.json')) {
         return new Response(JSON.stringify({ activeYear: 2027, seasons: { '2025': { year: 2025, archived: true }, '2026': { year: 2026, archived: true }, '2027': { year: 2027, archived: false } } }), { status: 200 });
       }
@@ -153,14 +145,6 @@ async function integrationCheck() {
     const index = await indexResponse.json();
     assert.equal(index.activeYear, 2027);
     assert.ok(index.seasons["2026"]);
-
-    const triumphLogoResponse = await fetch(`${base}/api/archive/assets/triumph-logo.jpg`);
-    assert.equal(triumphLogoResponse.status, 200);
-    assert.equal(triumphLogoResponse.headers.get("content-type"), "image/jpeg");
-    assert.deepEqual(Buffer.from(await triumphLogoResponse.arrayBuffer()), originalTriumphJpeg, "Triumph proxy serves the original source image bytes without altering the artwork");
-    const triumphHeadResponse = await fetch(`${base}/api/archive/assets/triumph-logo.jpg`, { method: "HEAD" });
-    assert.equal(triumphHeadResponse.status, 200);
-    assert.equal(triumphHeadResponse.headers.get("content-type"), "image/jpeg");
 
     const compressedResponse = await fetch(`${base}/api/archive/season?year=2026`);
     assert.equal(compressedResponse.status, 200);
