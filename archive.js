@@ -215,6 +215,14 @@ function enrichScore(record, database) {
     (record.riderId && String(item.id || "") === String(record.riderId)) ||
     (record.riderName && norm(item.name) === norm(record.riderName))
   );
+  // In LeagueSave, an explicitly empty race-team field is a real removal,
+  // not a missing value. Only use the athlete profile as a fallback for
+  // older score rows that have neither saved race-team field at all.
+  const savedRaceTeam = Object.prototype.hasOwnProperty.call(record || {}, "riderRaceTeam")
+    ? clean(record.riderRaceTeam)
+    : Object.prototype.hasOwnProperty.call(record || {}, "raceTeam")
+      ? clean(record.raceTeam)
+      : clean(rider?.raceTeam);
   let phase = clean(record.scoringPhase || record.phase);
   if (norm(record.series) === "triplecrownseries" || norm(record.series) === "tcs") {
     if (["race1", "moto1"].includes(norm(phase))) phase = "Moto 1";
@@ -230,7 +238,7 @@ function enrichScore(record, database) {
     riderName: clean(record.riderName || record.athleteName || rider?.name || "Unknown athlete"),
     riderNumber: clean(record.riderNumber || rider?.number),
     manufacturer: clean(record.manufacturer || rider?.manufacturer || "Unknown Manufacturer"),
-    riderRaceTeam: clean(record.riderRaceTeam || record.raceTeam || rider?.raceTeam),
+    riderRaceTeam: savedRaceTeam,
     nationality: clean(record.nationality || rider?.nationality),
     teamName: clean(record.teamName || "Unrostered / Free Agent")
   };

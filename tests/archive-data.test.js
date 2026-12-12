@@ -88,13 +88,15 @@ const base2024 = {
   keyUpdatedAt: { kaiserFantasyAthletes: 100, kaiserFantasyTeams: 100, kaiserFantasyScores: 100 },
   state: {
     kaiserFantasyAthletes: [
-      { id: "r1", name: "Base Name", number: "7" },
-      { id: "r2", name: "Removed Rider", number: "9" }
+      { id: "r1", name: "Base Name", number: "7", raceTeam: "Old Profile Team" },
+      { id: "r2", name: "Removed Rider", number: "9" },
+      { id: "r4", name: "Team Removed Rider", number: "12", raceTeam: "Old Profile Team" }
     ],
     kaiserFantasyTeams: [{ id: "t1", name: "Old Team" }],
     kaiserFantasyScores: [
-      { id: "s1", riderId: "r1", riderName: "Base Name", event: "A", place: 2 },
-      { id: "s2", riderId: "r2", riderName: "Removed Rider", event: "B", place: 3 }
+      { id: "s1", riderId: "r1", riderName: "Base Name", event: "A", place: 2, riderRaceTeam: "Old Profile Team" },
+      { id: "s2", riderId: "r2", riderName: "Removed Rider", event: "B", place: 3 },
+      { id: "s4", riderId: "r4", riderName: "Team Removed Rider", event: "D", place: 4, riderRaceTeam: "Old Profile Team" }
     ],
     kaiserFantasySchedule: []
   }
@@ -106,6 +108,7 @@ const stateOverlay2024 = {
   entityUpserts: {
     "kaiserFantasyAthletes::r1": { key: "kaiserFantasyAthletes", id: "r1", value: { id: "r1", name: "Updated Rider", number: "8", raceTeam: "Updated Team" } },
     "kaiserFantasyAthletes::r3": { key: "kaiserFantasyAthletes", id: "r3", value: { id: "r3", name: "Overlay Rider", number: "3" } },
+    "kaiserFantasyAthletes::r4": { key: "kaiserFantasyAthletes", id: "r4", value: { id: "r4", name: "Team Removed Rider", number: "12", raceTeam: "" } },
     "kaiserFantasyTeams::t1": { key: "kaiserFantasyTeams", id: "t1", value: { id: "t1", name: "Updated Team" } }
   },
   entityDeletes: [{ key: "kaiserFantasyAthletes", id: "r2" }]
@@ -114,8 +117,9 @@ const scoresOverlay2024 = {
   version: 1, seasonYear: 2024, baseSavedAt: 1000, savedAt: 1300,
   keyUpdatedAt: { kaiserFantasyScores: 300 },
   scoreUpserts: {
-    "id:s1": { id: "s1", riderId: "r1", riderName: "Updated Rider", event: "A", place: 1, raceTeam: "Updated Team" },
-    "id:s3": { id: "s3", riderId: "r3", riderName: "Overlay Rider", event: "C", place: 1 }
+    "id:s1": { id: "s1", riderId: "r1", riderName: "Updated Rider", event: "A", place: 1, riderRaceTeam: "Updated Team" },
+    "id:s3": { id: "s3", riderId: "r3", riderName: "Overlay Rider", event: "C", place: 1 },
+    "id:s4": { id: "s4", riderId: "r4", riderName: "Team Removed Rider", event: "D", place: 4, riderRaceTeam: "", raceTeam: "" }
   },
   scoreDeletes: ["id:s2"]
 };
@@ -241,18 +245,22 @@ async function integrationCheck() {
     assert.equal(splitResponse.status, 200);
     const split = await splitResponse.json();
     assert.equal(split.state.kaiserFantasyAthletes.find(item => item.id === "r1").name, "Updated Rider", "the state overlay updates the athlete profile");
+    assert.equal(split.state.kaiserFantasyAthletes.find(item => item.id === "r1").raceTeam, "Updated Team", "the state overlay overwrites the saved rider-team assignment");
+    assert.equal(split.state.kaiserFantasyAthletes.find(item => item.id === "r4").raceTeam, "", "an explicitly removed profile team remains cleared after the overlay merge");
     assert.equal(split.state.kaiserFantasyAthletes.some(item => item.id === "r2"), false, "the state overlay removes deleted athletes");
     assert.equal(split.state.kaiserFantasyAthletes.find(item => item.id === "r3").name, "Overlay Rider", "the state overlay inserts new athletes");
     assert.equal(split.state.kaiserFantasyTeams[0].name, "Updated Team", "the state overlay updates race-team records");
-    assert.equal(split.state.kaiserFantasyScores.length, 2, "score overlay deletes and upserts are merged");
+    assert.equal(split.state.kaiserFantasyScores.length, 3, "score overlay deletes and upserts are merged");
     assert.equal(split.state.kaiserFantasyScores.find(item => item.id === "s1").place, 1);
+    assert.equal(split.state.kaiserFantasyScores.find(item => item.id === "s1").riderRaceTeam, "Updated Team", "the score overlay applies a changed historical race-team attribution");
+    assert.equal(split.state.kaiserFantasyScores.find(item => item.id === "s4").riderRaceTeam, "", "the score overlay preserves an explicitly removed historical race-team attribution");
     assert.equal(split.state.kaiserFantasyScores.some(item => item.id === "s2"), false);
     assert.equal(split.state.kaiserFantasyScores.some(item => item.id === "s3"), true);
     assert.deepEqual(split.overlaysApplied, { state: true, scores: true });
     assert.equal(split.sourceDiagnostics.base.savedAt, 1000);
     assert.equal(split.sourceDiagnostics.overlays.state.baseMatches, true);
-    assert.equal(split.sourceDiagnostics.overlays.state.entityUpsertsApplied, 3);
-    assert.equal(split.sourceDiagnostics.overlays.scores.scoreUpsertsApplied, 2);
+    assert.equal(split.sourceDiagnostics.overlays.state.entityUpsertsApplied, 4);
+    assert.equal(split.sourceDiagnostics.overlays.scores.scoreUpsertsApplied, 3);
     assert.equal(split.sourceDiagnostics.overlays.scores.scoreDeletesApplied, 1);
     const diagnosticsResponse = await fetch(`${base}/api/archive/diagnostics?year=2024`);
     assert.equal(diagnosticsResponse.status, 200);

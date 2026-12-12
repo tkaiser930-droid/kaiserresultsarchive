@@ -40,18 +40,33 @@ const context = {
   clean: value => String(value ?? "").trim(),
   norm: value => String(value ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, ""),
   asArray: value => Array.isArray(value) ? value : [],
+  resolveScheduledEvent: () => null,
   brandKey: value => ({ GasGas: "GasGas", GASGAS: "GasGas" }[String(value || "")] || String(value || "")),
   athleteHistorySeriesKey: record => String(record.series || "").toLowerCase(),
   seriesForDivision: division => ({ "250": "SMX", "450": "SMX", "MXGP": "MXGP", "MX2": "MXGP", "MXON MXGP": "MXON", "MXON MX2": "MXON", F1: "F1", MotoGP: "MotoGP" }[String(division || "")] || String(division || "")),
   athleteNumberForClass: athlete => String(athlete.number || ""),
-  enrichScore: (record, database) => {
-    const athlete = (database.athletes || []).find(item => String(item.id) === String(record.riderId)) || {};
-    return { ...record, riderName: record.riderName || athlete.name || "Unknown athlete", manufacturer: record.manufacturer || athlete.manufacturer || "", riderRaceTeam: record.riderRaceTeam || athlete.raceTeam || "" };
-  },
   Map, Set, Date, Number, String, Math
 };
+const enrichStart = js.indexOf("function enrichScore(record, database)");
+const enrichEnd = js.indexOf("\nfunction groupScores(database)", enrichStart);
+assert.ok(enrichStart >= 0 && enrichEnd > enrichStart, "the archive score enrichment helper must be present");
 vm.createContext(context);
+vm.runInContext(`${js.slice(enrichStart, enrichEnd)}\nglobalThis.__enrichScore = enrichScore;`, context);
+context.enrichScore = context.__enrichScore;
 vm.runInContext(`${helperSource}\nglobalThis.__buildEntityHistory = buildEntityHistory;`, context);
+
+// A blank team value in a saved score is an explicit removal. It must not be
+// repopulated from a stale athlete profile; older rows with no team field may
+// still use the profile as a compatibility fallback.
+const staleProfile = { athletes: [{ id: "removed-rider", name: "Removed Rider", raceTeam: "Old Team" }], schedule: [] };
+assert.equal(context.__enrichScore({ riderId: "removed-rider", riderName: "Removed Rider", riderRaceTeam: "" }, staleProfile).riderRaceTeam, "");
+assert.equal(context.__enrichScore({ riderId: "removed-rider", riderName: "Removed Rider" }, staleProfile).riderRaceTeam, "Old Team");
+assert.equal(context.__enrichScore({ riderId: "removed-rider", riderName: "Removed Rider", raceTeam: "" }, staleProfile).riderRaceTeam, "");
+const removedAssociationHistory = context.__buildEntityHistory(new Map([[2027, {
+  athletes: [{ id: "removed-rider", name: "Removed Rider", primarySeries: "450", raceTeam: "", manufacturer: "Honda" }],
+  scores: [{ id: "removed-score", riderId: "removed-rider", riderName: "Removed Rider", seasonYear: 2027, series: "SMX", division: "450", event: "Removal Test", round: 1, riderRaceTeam: "", manufacturer: "Honda" }]
+}]]));
+assert.equal(removedAssociationHistory.teams.length, 0, "an explicit race-team removal does not recreate a Team History association when the saved season profile is also cleared");
 const seasons = new Map([
   [2025, { athletes: [{ id: "r1", name: "Rider One" }], scores: [
     { riderId: "r1", riderName: "Rider One", seasonYear: 2025, series: "SMX", division: "450", event: "A", round: 1, manufacturer: "Honda", riderRaceTeam: "Team Alpha", place: 1 },
