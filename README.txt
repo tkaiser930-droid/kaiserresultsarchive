@@ -8,9 +8,11 @@ WHAT IT DOES
 - Uses the same Kaiser Family Fantasy SMX stylesheet, racing background, header mark and complete bundled logo asset set as the supplied league website.
 - Reuses the original manufacturer logo mappings and the original F1/MotoGP race-team logo mappings, colours and sizing rules; local team-mark fallbacks are included for remote logo hosts.
 - Displays race classifications by season, series, division, event and scoring session.
-- Shows finish points, bonus points, total points, recorded bonuses, scoring-time number plates, rider/team colors and manufacturer labels.
-- Includes an athlete directory for each season.
-- Opens an athlete profile with recent recorded results, career average per round, rounds scored, results by series/class and an expandable older-results table.
+- Displays recorded bonuses, scoring-time number plates, rider/team colours, manufacturer labels and the race team recorded for each result. Scoring points are not displayed anywhere in the archive.
+- Includes an athlete directory with manufacturer and race-team associations.
+- Opens an athlete profile with recent recorded results, career rounds and segments, results by series/class, race-team history and an expandable older-results table.
+- Includes separate Team History and Manufacturer History pages. Both use the original site's branded banner-card directory interface, series/season filters, search, selected-entity banner and athlete history table.
+- Team and manufacturer history are reconstructed from the associations saved on each season's recorded result entries, rather than assuming the athlete's latest association applied to earlier seasons.
 - Lets users open a historical session from an athlete profile and see the full classification with that athlete highlighted.
 - Reads league-data/season-index.json and the individual league-data/seasons/YYYY.json.gz files from GitHub. Gzip-compressed season snapshots are decompressed on the archive server; older plain YYYY.json files remain supported as a fallback. It does not copy, alter or write to LeagueSave.
 
@@ -56,9 +58,4 @@ TROUBLESHOOTING
 - The page defaults to the newest season with recorded scores. If the current season has no scores yet, it automatically opens the most recent prior season that does.
 
 Triumph logo
-The Triumph mapping is identical to the original league site: the browser loads
-the original JPG directly from the original image URL. The logo artwork, source,
-and square fit are not modified or proxied by this archive.
-
-
-Triumph manufacturer logo: the original black Triumph artwork is bundled locally at assets/logos/triumph-logo.png and is used with the original square sizing. This avoids relying on the external CDN URL that returned 404. The artwork itself is not redrawn or recoloured.
+The Triumph manufacturer logo: the original black Triumph artwork is bundled locally at assets/logos/triumph-logo.png and is used with the original square sizing. This avoids relying on the original external CDN URL that returned 404. The artwork itself is not redrawn or recoloured.

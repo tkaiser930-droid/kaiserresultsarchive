@@ -57,7 +57,7 @@ assert.doesNotMatch(client, /<h[1-6][^>]*>[^<]*points?[^<]*<\/h[1-6]>/i);
 assert.doesNotMatch(client, /<td[^>]*class="points"/i);
 assert.doesNotMatch(client, /<th>Team at Scoring<\/th>/i);
 assert.doesNotMatch(client, /athlete\.raceTeam \|\| "Race team not listed"/);
-assert.doesNotMatch(html, /Season Points|Race Team|race team or manufacturer/i);
+assert.doesNotMatch(html, /Season Points|race team or manufacturer/i);
 
 assert.match(css, /archive-race-table/);
 

@@ -11,7 +11,9 @@ const state = {
   groups: [],
   athletes: [],
   activeView: "races",
-  profileRequest: 0
+  profileRequest: 0,
+  entityHistory: null,
+  entityHistoryPromise: null
 };
 
 const $ = id => document.getElementById(id);
@@ -654,10 +656,11 @@ function raceResultTable(records, selectedAthlete = null, sourceYear = "") {
       <td class="historical-race-color-cell"><span class="archive-team-stripe" style="--historic-team-color:${esc(teamColor(record))}" title="Scoring-time team / manufacturer color"></span></td>
       <td><div class="archive-race-athlete">${nameButton}</div></td>
       <td>${manufacturerBadge(record.manufacturer)}</td>
+      <td>${esc(record.riderRaceTeam || "—")}</td>
       <td>${scoreBonusText(record)}</td>
     </tr>`;
   }).join("");
-  return `<table><thead><tr><th>Position</th><th></th><th>Athlete</th><th>Brand</th><th>Bonuses</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table><thead><tr><th>Position</th><th></th><th>Athlete</th><th>Manufacturer</th><th>Race Team</th><th>Bonuses</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function fillSelect(select, options, placeholder, selected = "") {
@@ -876,9 +879,9 @@ function renderAthletes() {
     // Match the original site's class-specific number and apply the latest
     // scoring-time points-leader/champion plate styling for that same class.
     const number = athleteDirectoryNumberPlateHTML(athlete, displayClass, state.database);
-    return `<tr><td><button type="button" class="archive-athlete-link" data-open-athlete="${esc(athlete.id || "")}" data-open-athlete-name="${esc(athlete.name || "")}" data-open-athlete-class="${esc(displayClass)}">${athleteFlagPairHTML(athlete.nationality, athlete.nationalityRegion)}${number}<span class="archive-athlete-name-label">${esc(athlete.name || "Unknown athlete")}</span></button></td><td class="series">${esc(seriesText)}</td><td>${manufacturerBadge(athlete.manufacturer || "Unknown Manufacturer")}</td><td>${recordCount.toLocaleString()}</td></tr>`;
+    return `<tr><td><button type="button" class="archive-athlete-link" data-open-athlete="${esc(athlete.id || "")}" data-open-athlete-name="${esc(athlete.name || "")}" data-open-athlete-class="${esc(displayClass)}">${athleteFlagPairHTML(athlete.nationality, athlete.nationalityRegion)}${number}<span class="archive-athlete-name-label">${esc(athlete.name || "Unknown athlete")}</span></button></td><td class="series">${esc(seriesText)}</td><td>${manufacturerBadge(athlete.manufacturer || "Unknown Manufacturer")}</td><td>${esc(athlete.raceTeam || "—")}</td><td>${recordCount.toLocaleString()}</td></tr>`;
   }).join("");
-  $("athleteTable").innerHTML = rows ? `<table><thead><tr><th>Athlete</th><th>Series</th><th>Manufacturer</th><th>Recorded Segments</th></tr></thead><tbody>${rows}</tbody></table>` : "";
+  $("athleteTable").innerHTML = rows ? `<table><thead><tr><th>Athlete</th><th>Series</th><th>Manufacturer</th><th>Race Team</th><th>Recorded Segments</th></tr></thead><tbody>${rows}</tbody></table>` : "";
   $("athleteListCount").textContent = `${list.length.toLocaleString()} athletes · Season ${state.selectedYear}`;
   $("athleteEmpty").hidden = list.length > 0;
   if (!list.length) $("athleteEmpty").textContent = "No athletes match this search.";
@@ -1047,6 +1050,7 @@ function historyRow(record, athlete) {
   return `<tr>
     <td>${esc(record.seasonYear || "—")}</td><td class="series">${esc(series || "—")}</td><td>${esc(segment)}</td>
     <td>${athleteHistoryNumberPlateHTML(athlete || {}, record)}</td>
+    <td>${esc(record.riderRaceTeam || "—")}</td>
     <td><button type="button" class="archive-profile-event-link" data-profile-race-year="${esc(record.seasonYear)}" data-profile-race-id="${esc(record.id || "")}" data-profile-race-group="${esc(record.resultGroupId || "")}">${esc(eventLabel)} <span aria-hidden="true">↗</span></button></td>
     <td>${esc(ordinalPlace(record.place))}</td><td>${scoreBonusText(record)}</td><td>${esc(formatDate(record.eventDate || record.recordedAt))}</td>
   </tr>`;
@@ -1094,7 +1098,7 @@ async function openAthleteProfile(athlete, sourceYear) {
     ${athleteProfileBrandBanner(athlete)}
     <div class="archive-profile-banner"><strong>Kaiser Motorsports Results Archive</strong><span>Athlete history · ${esc(sourceYear)}</span></div>
     <header class="athlete-detail-header"><div><p class="eyebrow">ATHLETE PROFILE</p><h2 class="athlete-profile-title">${athleteFlagPairHTML(athlete.nationality, athlete.nationalityRegion)}<span>${athleteProfileNumberPlateHTML(athlete)}</span><span>${esc(athlete.name || "Unknown athlete")}</span></h2><p class="athlete-detail-affiliations">${esc(athleteSeriesList(athlete).join(" · ") || "Series not listed")}</p></div><button type="button" class="athlete-detail-close" data-close-profile aria-label="Close athlete profile">Close ✕</button></header>
-    <div class="athlete-detail-meta"><span>Manufacturer: ${esc(athlete.manufacturer || "Not listed")}</span></div>
+    <div class="athlete-detail-meta"><span>Race Team: ${esc(athlete.raceTeam || "Not listed")}</span><span>Manufacturer: ${esc(athlete.manufacturer || "Not listed")}</span></div>
     <div class="athlete-detail-stats" id="archiveCareerStats"><div><strong>${currentScores.length.toLocaleString()}</strong><span>${esc(sourceYear)} recorded segments</span></div><div><strong>—</strong><span>Career rounds</span></div><div><strong>—</strong><span>Career segments</span></div><div><strong>—</strong><span>Career podiums</span></div></div>
     <section class="athlete-detail-results archive-profile-results" id="archiveProfileResults"><div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3><span>All saved seasons</span></div><div class="archive-profile-loading">Loading the athlete's saved results across seasons…</div></section>
     <section class="athlete-race-detail archive-race-detail" id="athleteRaceDetail" hidden></section>
@@ -1113,8 +1117,8 @@ async function openAthleteProfile(athlete, sourceYear) {
     const breakdown = career.breakdown.length ? `<div class="archive-career-breakdown"><h4>Career results by series and class</h4><div class="table"><table><thead><tr><th>Series</th><th>Class</th><th>Rounds</th><th>Recorded Segments</th><th>Podiums</th></tr></thead><tbody>${career.breakdown.map(item => `<tr><td>${esc(item.series)}</td><td>${esc(item.division)}</td><td>${item.rounds.toLocaleString()}</td><td>${item.segments.toLocaleString()}</td><td>${item.podiums.toLocaleString()}</td></tr>`).join("")}</tbody></table></div></div>` : "";
     const recent = career.records.slice(0, 10);
     const older = career.records.slice(10);
-    const columns = `<div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${recent.map(record => historyRow(record, athlete)).join("")}</tbody></table></div>`;
-    const olderTable = older.length ? `<details class="historical-profile-season"><summary>Show ${older.length.toLocaleString()} older scored segment${older.length === 1 ? "" : "s"}</summary><div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${older.map(record => historyRow(record, athlete)).join("")}</tbody></table></div></details>` : "";
+    const columns = `<div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Race Team</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${recent.map(record => historyRow(record, athlete)).join("")}</tbody></table></div>`;
+    const olderTable = older.length ? `<details class="historical-profile-season"><summary>Show ${older.length.toLocaleString()} older scored segment${older.length === 1 ? "" : "s"}</summary><div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Race Team</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${older.map(record => historyRow(record, athlete)).join("")}</tbody></table></div></details>` : "";
     const warning = career.missingYears.length ? `<p class="muted">Some season files could not be loaded: ${career.missingYears.join(", ")}. Displayed career totals include the seasons that were available.</p>` : "";
     const resultBlock = career.records.length ? `${breakdown}${columns}${olderTable}` : '<p class="muted">No scored race results have been recorded for this athlete in the saved seasons.</p>';
     dialog.querySelector("#archiveProfileResults").innerHTML = `<div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3><span>${career.records.length.toLocaleString()} results · ${new Set(career.records.map(record => record.seasonYear)).size} seasons</span></div>${resultBlock}${warning}<p class="archive-career-footnote">Rounds count each scheduled event once within a series, even when multiple motos or qualifying sessions are recorded.</p>`;
@@ -1122,6 +1126,289 @@ async function openAthleteProfile(athlete, sourceYear) {
     if (request !== state.profileRequest || !dialog.isConnected) return;
     dialog.querySelector("#archiveProfileResults").innerHTML = `<div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3></div><p class="muted">${esc(error.message || "The athlete history could not be loaded.")}</p>`;
   }
+}
+
+const HISTORY_SERIES_ORDER = ["SMX", "Triple Crown Series", "MXGP", "MXON", "MotoGP", "F1"];
+function historySeriesLabel(record) {
+  const raw = clean(record.series || record.division || record.riderClass || "Unknown");
+  const key = norm(raw);
+  if (["can", "can250", "can450", "tcs", "triplecrownseries"].includes(key)) return "Triple Crown Series";
+  return raw;
+}
+function historySortSeries(values) {
+  return [...values].sort((a, b) => {
+    const ai = HISTORY_SERIES_ORDER.findIndex(value => norm(value) === norm(a));
+    const bi = HISTORY_SERIES_ORDER.findIndex(value => norm(value) === norm(b));
+    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.localeCompare(b);
+  });
+}
+function latestHistoryRecord(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  const aDate = Date.parse(a.eventDate || "") || Date.parse(a.recordedAt || "") || 0;
+  const bDate = Date.parse(b.eventDate || "") || Date.parse(b.recordedAt || "") || 0;
+  return bDate > aDate || (bDate === aDate && Number(b.seasonYear || 0) > Number(a.seasonYear || 0)) ? b : a;
+}
+function buildEntityHistory(seasons) {
+  const result = { teams: new Map(), manufacturers: new Map(), missingYears: [] };
+  const definitions = [
+    { kind: "teams", field: "riderRaceTeam", counterpart: "manufacturer" },
+    { kind: "manufacturers", field: "manufacturer", counterpart: "riderRaceTeam" }
+  ];
+  for (const [year, database] of seasons) {
+    if (database?.error) { result.missingYears.push(Number(year)); continue; }
+    for (const original of asArray(database?.scores)) {
+      const record = enrichScore({ ...original, seasonYear: Number(original.seasonYear || year) }, database);
+      const athleteName = clean(record.riderName) || "Unknown athlete";
+      const athleteKey = clean(record.riderId) || norm(athleteName);
+      if (!athleteKey) continue;
+      const series = historySeriesLabel(record);
+      const season = Number(record.seasonYear || year);
+      const eventKey = `${season}|${athleteHistorySeriesKey(record)}|${norm(record.division || record.riderClass)}|${clean(record.scheduledEventId) || `${norm(record.event)}|${clean(record.round)}`}`;
+      for (const definition of definitions) {
+        const rawLabel = clean(record[definition.field]);
+        if (!rawLabel || norm(rawLabel) === "unknownmanufacturer" || norm(rawLabel) === "unknownraceteam") continue;
+        const label = definition.kind === "manufacturers" ? (brandKey(rawLabel) || rawLabel) : rawLabel;
+        const groupKey = norm(label);
+        if (!groupKey) continue;
+        const target = result[definition.kind];
+        if (!target.has(groupKey)) target.set(groupKey, {
+          key: groupKey, label, entries: new Map(), seasons: new Set(), series: new Set(), segments: 0,
+          associationCounts: new Map(), manufacturerCounts: new Map()
+        });
+        const group = target.get(groupKey);
+        group.segments++;
+        group.seasons.add(season);
+        group.series.add(series);
+        const association = clean(record[definition.counterpart]);
+        if (association) group.associationCounts.set(association, (group.associationCounts.get(association) || 0) + 1);
+        const entry = group.entries.get(athleteKey) || {
+          key: athleteKey,
+          id: clean(record.riderId),
+          name: athleteName,
+          nationality: clean(record.nationality),
+          nationalityRegion: clean(record.nationalityRegion),
+          series: new Set(), seasons: new Set(), associations: new Map(), periods: new Map(),
+          events: new Set(), segments: 0, latestResult: null, latestYear: season,
+          number: clean(record.riderNumber), division: clean(record.division || record.riderClass),
+          manufacturer: clean(record.manufacturer), raceTeam: clean(record.riderRaceTeam)
+        };
+        entry.series.add(series);
+        entry.seasons.add(season);
+        if (association) entry.associations.set(association, (entry.associations.get(association) || 0) + 1);
+        if (!entry.periods.has(season)) entry.periods.set(season, { year: season, series: new Set(), associations: new Map(), events: new Set(), segments: 0 });
+        const period = entry.periods.get(season);
+        period.series.add(series);
+        if (association) period.associations.set(association, (period.associations.get(association) || 0) + 1);
+        period.events.add(eventKey);
+        period.segments++;
+        entry.events.add(eventKey);
+        entry.segments++;
+        entry.latestResult = latestHistoryRecord(entry.latestResult, record);
+        entry.latestYear = Number(entry.latestResult?.seasonYear || season);
+        if (entry.latestResult) {
+          entry.id = clean(entry.latestResult.riderId || entry.id);
+          entry.name = clean(entry.latestResult.riderName || entry.name);
+          entry.nationality = clean(entry.latestResult.nationality || entry.nationality);
+          entry.nationalityRegion = clean(entry.latestResult.nationalityRegion || entry.nationalityRegion);
+          entry.number = clean(entry.latestResult.riderNumber || entry.number);
+          entry.division = clean(entry.latestResult.division || entry.latestResult.riderClass || entry.division);
+          entry.manufacturer = clean(entry.latestResult.manufacturer || entry.manufacturer);
+          entry.raceTeam = clean(entry.latestResult.riderRaceTeam || entry.raceTeam);
+        }
+        group.entries.set(athleteKey, entry);
+      }
+    }
+  }
+  const finalize = (kind, map) => [...map.values()].map(group => {
+    const entries = [...group.entries.values()].map(entry => ({
+      ...entry,
+      rider: {
+        id: entry.id, name: entry.name, number: entry.number, class: entry.division,
+        primarySeries: entry.division || [...entry.series][0] || "",
+        secondarySeries: [], manufacturer: entry.manufacturer, raceTeam: entry.raceTeam,
+        nationality: entry.nationality, nationalityRegion: entry.nationalityRegion
+      },
+      series: historySortSeries([...entry.series]),
+      seasons: [...entry.seasons].sort((a, b) => b - a),
+      associations: [...entry.associations.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(item => item[0]),
+      history: [...entry.periods.values()].map(period => ({
+        year: period.year,
+        series: historySortSeries([...period.series]),
+        associations: [...period.associations.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(item => item[0]),
+        eventCount: period.events.size,
+        segments: period.segments
+      })).sort((a, b) => b.year - a.year),
+      eventCount: entry.events.size
+    })).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    const dominantAssociation = [...group.associationCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] || "";
+    return {
+      key: group.key, label: group.label, entries, athleteCount: entries.length, segments: group.segments,
+      seasons: [...group.seasons].sort((a, b) => b - a), series: historySortSeries([...group.series]),
+      dominantAssociation, kind
+    };
+  }).sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
+  return {
+    teams: finalize("teams", result.teams),
+    manufacturers: finalize("manufacturers", result.manufacturers),
+    missingYears: result.missingYears.sort((a, b) => b - a)
+  };
+}
+async function ensureEntityHistory() {
+  if (state.entityHistory) return state.entityHistory;
+  if (state.entityHistoryPromise) return state.entityHistoryPromise;
+  state.entityHistoryPromise = (async () => {
+    const seasons = await loadAllSeasonsForProfile((complete, total, year) => {
+      setStatus(`Loading team and manufacturer history… ${complete} of ${total} seasons`, "loading");
+    });
+    state.entityHistory = buildEntityHistory(seasons);
+    const missing = state.entityHistory.missingYears.length;
+    setStatus(missing ? `Connected · loaded history with ${missing} unavailable season${missing === 1 ? "" : "s"}` : "Connected · complete team and manufacturer history loaded", missing ? "loading" : "connected");
+    populateEntityHistoryFilters("teams");
+    populateEntityHistoryFilters("manufacturers");
+    renderEntityHistory("teams");
+    renderEntityHistory("manufacturers");
+    return state.entityHistory;
+  })();
+  try { return await state.entityHistoryPromise; }
+  finally { state.entityHistoryPromise = null; }
+}
+function entityHistoryConfig(kind) {
+  return kind === "teams" ? {
+    groups: state.entityHistory?.teams || [], entity: "teamHistoryEntity", series: "teamHistorySeries", season: "teamHistorySeason",
+    search: "teamHistorySearch", count: "teamHistoryCount", menu: "teamHistoryMenu", detail: "teamHistoryDetail",
+    banner: "teamHistoryBanner", summary: "teamHistorySummary", rows: "teamHistoryRiders", empty: "teamHistoryEmpty",
+    back: "teamHistoryBack", fieldLabel: "race team", allLabel: "All Race Teams", otherHeading: "Manufacturer", allHeader: "Race Teams"
+  } : {
+    groups: state.entityHistory?.manufacturers || [], entity: "manufacturerHistoryEntity", series: "manufacturerHistorySeries", season: "manufacturerHistorySeason",
+    search: "manufacturerHistorySearch", count: "manufacturerHistoryCount", menu: "manufacturerHistoryMenu", detail: "manufacturerHistoryDetail",
+    banner: "manufacturerHistoryBanner", summary: "manufacturerHistorySummary", rows: "manufacturerHistoryRiders", empty: "manufacturerHistoryEmpty",
+    back: "manufacturerHistoryBack", fieldLabel: "manufacturer", allLabel: "All Manufacturers", otherHeading: "Race Teams", allHeader: "Manufacturers"
+  };
+}
+function historyEntityBannerHTML(group, kind, variant = "directory") {
+  const isTeam = kind === "teams";
+  let baseLabel = isTeam ? group.dominantAssociation : group.label;
+  let config = {};
+  let kicker = isTeam ? "RACE TEAM" : "MANUFACTURER";
+  if (isTeam && group.series.length && group.series.every(value => ["f1", "motogp"].includes(norm(value))) && raceTeamBrand(group.label)) {
+    config = raceTeamBrand(group.label) || {};
+  } else {
+    const manufacturer = isTeam ? (baseLabel || group.label) : group.label;
+    const brand = BRAND[brandKey(manufacturer)] || {};
+    config = { ...brand, color: mcolor(manufacturer), image: brandImageSource(manufacturer) };
+  }
+  const color = config.color || (isTeam ? "#344054" : mcolor(group.label));
+  const rgb = color.match(/^#([0-9a-f]{6})$/i)?.[1] || "6B7280";
+  const channels = [0, 2, 4].map(index => parseInt(rgb.slice(index, index + 2), 16));
+  const brightness = (channels[0] * 299 + channels[1] * 587 + channels[2] * 114) / 1000;
+  const ink = config.ink || (brightness > 160 ? "#111318" : "#FFFFFF");
+  const fit = config.fit === "square" ? "square" : config.fit === "wide" ? "wide" : "standard";
+  const image = config.image || "";
+  const fallback = config.fallbackImage || "";
+  const display = esc(group.label);
+  const label = esc(kicker);
+  return `<div class="athlete-manufacturer-banner directory-brand-banner" style="--athlete-mfr-color:${esc(color)};--athlete-mfr-ink:${ink}" aria-label="${label}: ${display}"><div class="athlete-manufacturer-banner-brand">${image ? `<img class="athlete-manufacturer-logo ${fit}" src="${esc(image)}" ${fallback ? `data-fallback="${esc(fallback)}"` : ""} alt="${display} ${isTeam ? "race team" : "manufacturer"} logo" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback='';}else{this.hidden=true;}">` : ""}<div class="athlete-manufacturer-banner-copy"><span>${label}</span><strong>${display}</strong></div></div></div>`;
+}
+function historyMatches(group, entry, series, season, search) {
+  const periods = entry.history || [];
+  if (series && !periods.some(period => period.series.some(value => norm(value) === norm(series)) && (!season || period.year === Number(season)))) return false;
+  if (!series && season && !periods.some(period => period.year === Number(season))) return false;
+  if (!search) return true;
+  return norm([group.label, entry.name, entry.number, entry.manufacturer, entry.raceTeam, ...entry.series, ...entry.associations].join(" ")).includes(norm(search));
+}
+function historyAthleteButtonHTML(entry) {
+  const record = entry.latestResult || {};
+  const rider = entry.rider || {};
+  const year = entry.latestYear || record.seasonYear || state.selectedYear;
+  const number = record.riderNumber ? athleteHistoryNumberPlateHTML(rider, record) : athleteProfileNumberPlateHTML(rider);
+  return `<button type="button" class="archive-athlete-link" data-open-athlete="${esc(entry.id || "")}" data-open-athlete-name="${esc(entry.name)}" data-open-athlete-class="${esc(entry.division || rider.class || "")}" data-open-athlete-year="${esc(year)}">${athleteFlagPairHTML(entry.nationality, entry.nationalityRegion)}${number}<span class="archive-athlete-name-label">${esc(entry.name)}</span></button>`;
+}
+function populateEntityHistoryFilters(kind) {
+  if (!state.entityHistory) return;
+  const config = entityHistoryConfig(kind);
+  const groups = config.groups;
+  const entitySelect = $(config.entity);
+  const seriesSelect = $(config.series);
+  const seasonSelect = $(config.season);
+  if (!entitySelect || !seriesSelect || !seasonSelect) return;
+  const selectedEntity = entitySelect.value;
+  const selectedSeries = seriesSelect.value;
+  const selectedSeason = seasonSelect.value;
+  fillSelect(entitySelect, groups.map(group => ({ value: group.key, label: group.label })), config.allLabel, selectedEntity);
+  const series = historySortSeries([...new Set(groups.flatMap(group => group.series))]);
+  fillSelect(seriesSelect, series.map(value => ({ value, label: value })), "All series", selectedSeries);
+  const years = [...new Set(groups.flatMap(group => group.seasons))].sort((a, b) => b - a);
+  fillSelect(seasonSelect, years.map(year => ({ value: String(year), label: String(year) })), "All seasons", selectedSeason);
+}
+function renderEntityHistory(kind) {
+  if (!state.entityHistory) return;
+  const config = entityHistoryConfig(kind);
+  const entitySelect = $(config.entity);
+  if (!entitySelect) return;
+  const selectedKey = entitySelect.value;
+  const series = $(config.series).value;
+  const season = $(config.season).value;
+  const search = clean($(config.search).value);
+  const groups = config.groups;
+  const selected = selectedKey ? groups.find(group => group.key === selectedKey) : null;
+  const detail = $(config.detail);
+  const menu = $(config.menu);
+  const rows = $(config.rows);
+  const banner = $(config.banner);
+  const summary = $(config.summary);
+  const count = $(config.count);
+  const empty = $(config.empty);
+  if (selected) {
+    menu.hidden = true;
+    detail.hidden = false;
+    banner.innerHTML = historyEntityBannerHTML(selected, kind, "profile");
+    const entries = selected.entries.filter(entry => historyMatches(selected, entry, series, season, search));
+    const periods = entries.flatMap(entry => (entry.history || [])
+      .filter(period => (!series || period.series.some(value => norm(value) === norm(series))) && (!season || period.year === Number(season)))
+      .map(period => ({ entry, period })));
+    const seasonLabels = [...new Set(periods.map(item => item.period.year))].sort((a, b) => b - a).join(", ");
+    const summaryParts = [`${entries.length.toLocaleString()} athlete${entries.length === 1 ? "" : "s"}`, `${periods.length.toLocaleString()} athlete-season entries`, `Seasons: ${seasonLabels || "—"}`];
+    summary.textContent = summaryParts.join(" · ");
+    const associationLabel = kind === "teams" ? "Manufacturer" : "Race Team";
+    const tableRows = periods.map(({ entry, period }) => {
+      const associationHTML = kind === "manufacturers"
+        ? period.associations.map(value => esc(value)).join(" · ") || "—"
+        : period.associations.map(value => manufacturerBadge(value)).join(" ") || "—";
+      return `<tr><td>${historyAthleteButtonHTML(entry)}</td><td>${period.year}</td><td class="series">${esc(period.series.join(" · "))}</td><td>${associationHTML}</td><td>${period.eventCount.toLocaleString()}</td></tr>`;
+    }).join("");
+    rows.innerHTML = tableRows ? `<table><thead><tr><th>Athlete</th><th>Season</th><th>Series</th><th>${associationLabel}</th><th>Recorded Events</th></tr></thead><tbody>${tableRows}</tbody></table>` : "";
+    empty.hidden = periods.length > 0;
+    count.textContent = `${entries.length.toLocaleString()} athletes associated with ${selected.label}${series ? ` · ${series}` : ""}${season ? ` · ${season}` : ""}.`;
+    return;
+  }
+  detail.hidden = true;
+  menu.hidden = false;
+  banner.innerHTML = "";
+  rows.innerHTML = "";
+  const visible = groups.map(group => ({ group, entries: group.entries.filter(entry => historyMatches(group, entry, series, season, search)) }))
+    .filter(item => item.entries.length > 0 || (!series && !season && !search));
+  menu.innerHTML = visible.map(({ group, entries }) => {
+    const bannerHTML = historyEntityBannerHTML(group, kind, "directory");
+    const yearRange = group.seasons.length ? `${Math.min(...group.seasons)}–${Math.max(...group.seasons)}` : "";
+    const meta = `${entries.length.toLocaleString()} athlete${entries.length === 1 ? "" : "s"}${yearRange ? ` · ${yearRange}` : ""}`;
+    return `<button type="button" class="directory-choice" data-history-key="${esc(group.key)}" aria-label="View ${esc(group.label)} history">${bannerHTML}<span class="directory-choice-count">${meta}</span></button>`;
+  }).join("") || '<p class="muted">No matching entries found.</p>';
+  const noun = kind === "teams" ? "race team" : "manufacturer";
+  count.textContent = `${visible.length.toLocaleString()} ${noun}${visible.length === 1 ? "" : "s"} shown${series ? ` · ${series}` : ""}${season ? ` · ${season}` : ""}. Select a banner to view its history.`;
+}
+function bindEntityHistoryPage(kind) {
+  const config = entityHistoryConfig(kind);
+  [config.entity, config.series, config.season].forEach(id => $(id)?.addEventListener("change", () => renderEntityHistory(kind)));
+  $(config.search)?.addEventListener("input", () => renderEntityHistory(kind));
+  $(kind === "teams" ? "clearTeamHistorySearch" : "clearManufacturerHistorySearch")?.addEventListener("click", () => { $(config.search).value = ""; renderEntityHistory(kind); });
+  $(config.menu)?.addEventListener("click", event => {
+    const button = event.target.closest("[data-history-key]");
+    if (!button) return;
+    $(config.entity).value = button.dataset.historyKey;
+    renderEntityHistory(kind);
+  });
+  $(config.back)?.addEventListener("click", () => { $(config.entity).value = ""; renderEntityHistory(kind); });
 }
 
 async function changeRaceSeason(year, force = false) {
@@ -1161,6 +1448,8 @@ async function initializeArchive() {
       }
     }
     await changeRaceSeason(defaultYear);
+    const hashViews = { "#race-results": "races", "#athlete-history": "athletes", "#team-history": "teams", "#manufacturer-history": "manufacturers" };
+    if (hashViews[location.hash]) await switchView(hashViews[location.hash]);
     $("metricSeasons").textContent = years.length.toLocaleString();
     if (defaultYear !== state.activeYear) setStatus(`Connected · Showing latest scored season ${defaultYear}; ${state.activeYear} is ready for new results`, "connected");
   } catch (error) {
@@ -1169,10 +1458,13 @@ async function initializeArchive() {
   }
 }
 
-function switchView(view) {
-  state.activeView = view === "athletes" ? "athletes" : "races";
+async function switchView(view) {
+  const allowed = ["races", "athletes", "teams", "manufacturers"];
+  state.activeView = allowed.includes(view) ? view : "races";
   $("race-results").hidden = state.activeView !== "races";
   $("athlete-history").hidden = state.activeView !== "athletes";
+  $("team-history").hidden = state.activeView !== "teams";
+  $("manufacturer-history").hidden = state.activeView !== "manufacturers";
   document.querySelectorAll("[data-view-link]").forEach(link => link.classList.toggle("active", link.dataset.viewLink === state.activeView));
   if (state.activeView === "athletes") {
     if (!state.database) return;
@@ -1180,8 +1472,13 @@ function switchView(view) {
     renderAthleteSeriesFilter();
     renderAthletes();
   }
+  if (state.activeView === "teams" || state.activeView === "manufacturers") {
+    const countId = state.activeView === "teams" ? "teamHistoryCount" : "manufacturerHistoryCount";
+    $(countId).textContent = "Loading historical associations from LeagueSave…";
+    try { await ensureEntityHistory(); renderEntityHistory(state.activeView); }
+    catch (error) { $(countId).textContent = error.message || "Could not load the history data."; setStatus(error.message || "Could not load history.", "error"); }
+  }
 }
-
 function bindEvents() {
   $("raceSeason").addEventListener("change", async () => {
     try { await changeRaceSeason(Number($("raceSeason").value)); }
@@ -1200,16 +1497,21 @@ function bindEvents() {
   });
   $("athleteSeries").addEventListener("change", renderAthletes);
   $("athleteSearch").addEventListener("input", renderAthletes);
+  bindEntityHistoryPage("teams");
+  bindEntityHistoryPage("manufacturers");
   $("refreshArchive").addEventListener("click", async () => {
     try {
       state.index = await apiJson("/seasons");
       state.activeYear = Number(state.index.activeYear || state.activeYear);
       state.seasons.clear();
+      state.entityHistory = null;
+      state.entityHistoryPromise = null;
       const options = seasonYears().map(year => ({ value: String(year), label: `${year}${year === state.activeYear ? " · Current" : ""}` }));
       fillSelect($("raceSeason"), options, "", String(state.selectedYear || state.activeYear));
       fillSelect($("athleteSeason"), options, "", String(state.selectedYear || state.activeYear));
       await changeRaceSeason(state.selectedYear || state.activeYear, true);
       setStatus("Connected · refreshed from LeagueSave", "connected");
+      if (state.activeView === "teams" || state.activeView === "manufacturers") await switchView(state.activeView);
     } catch (error) { setStatus(error.message, "error"); }
   });
   document.querySelectorAll("[data-view-link]").forEach(link => link.addEventListener("click", event => {

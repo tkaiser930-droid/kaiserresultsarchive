@@ -35,3 +35,33 @@ body{background-color:#0c0d12;background-image:linear-gradient(180deg,rgba(7,8,1
 .athlete-profile-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:3px 0 5px}
 .archive-athlete-name-label{white-space:normal}
 @media(max-width:620px){.athlete-profile-title{gap:7px}}
+
+
+/* Historical race-team and manufacturer directories mirror the source site's
+   Teams & Manufacturers banner-card UI while listing saved season associations. */
+.archive-directory-filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.archive-directory-count{margin:14px 2px 8px;color:#b9bac7;font-size:12px}
+.archive-view .directory-menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:18px 0 8px}
+.archive-view .directory-choice{display:flex;flex-direction:column;align-items:stretch;min-width:0;padding:0;overflow:hidden;border:1px solid #ffffff20;border-radius:12px;background:#151720;color:var(--text);text-align:left;cursor:pointer;transition:border-color .15s ease,transform .15s ease,box-shadow .15s ease}
+.archive-view .directory-choice:hover,.archive-view .directory-choice:focus-visible{border-color:#b99aff;box-shadow:0 0 0 2px #8e67f255;transform:translateY(-2px);outline:none}
+.archive-view .directory-choice .athlete-manufacturer-banner.directory-brand-banner{min-height:94px;margin:0;padding:12px 15px;border:0;border-radius:0;box-shadow:none}
+.archive-view .directory-choice .athlete-manufacturer-banner-brand{gap:12px}
+.archive-view .directory-choice .athlete-manufacturer-logo{height:54px;max-width:142px;padding:6px 8px}
+.archive-view .directory-choice .athlete-manufacturer-logo.wide{height:56px;max-width:160px}
+.archive-view .directory-choice .athlete-manufacturer-logo.square{width:58px;height:58px;max-width:58px}
+.archive-view .directory-choice .athlete-manufacturer-banner-copy span{font-size:9px}
+.archive-view .directory-choice .athlete-manufacturer-banner-copy strong{font-size:clamp(19px,2vw,27px)}
+.archive-view .directory-choice-count{display:block;padding:9px 13px;color:#b9bac7;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;border-top:1px solid #ffffff12;background:#11131a;margin:0}
+.archive-view .directory-detail{margin-top:16px;padding:18px}
+.archive-view .directory-detail>.btn{margin-bottom:14px}
+.archive-view .directory-detail .directory-selected-banner .athlete-manufacturer-banner{margin:0 0 14px;border-radius:12px}
+.archive-view .directory-detail .table{max-height:620px;overflow:auto;border:1px solid var(--line);border-radius:9px}
+.archive-view .directory-detail table{min-width:860px}
+.archive-view .directory-detail .archive-athlete-link{min-width:230px}
+.archive-view .directory-detail .archive-athlete-link .race-number{margin-right:1px}
+.archive-view .directory-detail .series{min-width:150px}
+@media(max-width:900px){.archive-directory-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.archive-view .directory-menu{grid-template-columns:1fr}.archive-view .directory-choice .athlete-manufacturer-banner.directory-brand-banner{min-height:82px}.archive-view .directory-choice .athlete-manufacturer-logo{height:48px;max-width:125px}.archive-directory-filter-grid{grid-template-columns:1fr}.archive-view .directory-detail{padding:12px}}
+
+/* Wider tables accommodate the restored Race Team column without squeezing saved details. */
+.archive-race-table table{min-width:1080px}.archive-profile-results table{min-width:1040px}.archive-wrap #athleteTable table{min-width:940px}

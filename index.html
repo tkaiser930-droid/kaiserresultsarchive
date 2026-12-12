@@ -21,6 +21,8 @@
     <nav aria-label="Main navigation">
       <a href="#race-results" class="archive-nav-link active" data-view-link="races">Race Results</a>
       <a href="#athlete-history" class="archive-nav-link" data-view-link="athletes">Athlete History</a>
+      <a href="#team-history" class="archive-nav-link" data-view-link="teams">Team History</a>
+      <a href="#manufacturer-history" class="archive-nav-link" data-view-link="manufacturers">Manufacturer History</a>
     </nav>
   </header>
   <div class="archive-status" id="archiveStatus" role="status" aria-live="polite">
@@ -82,6 +84,58 @@
         <div class="athlete-list-heading"><h3 id="athleteListHeading">Athletes</h3><span id="athleteListCount" class="muted"></span></div>
         <div id="athleteTable" class="table"></div>
         <p id="athleteEmpty" class="muted archive-empty" hidden>No athletes match this search.</p>
+      </section>
+    </section>
+
+    <section id="team-history" class="archive-view" hidden>
+      <div class="archive-section-heading">
+        <div><p class="eyebrow">RACE TEAM DATABASE</p><h2>Team History</h2><p class="muted">Explore race teams recorded in historical results, select a branded banner to see the athletes, series, manufacturers and seasons associated with that team.</p></div>
+      </div>
+      <section class="panel archive-filter-panel">
+        <div class="archive-filter-grid archive-directory-filter-grid">
+          <label>Race Team<select id="teamHistoryEntity" aria-label="Select race team"><option value="">All Race Teams</option></select></label>
+          <label>Series<select id="teamHistorySeries" aria-label="Filter race team history by series"><option value="">All series</option></select></label>
+          <label>Season<select id="teamHistorySeason" aria-label="Filter race team history by season"><option value="">All seasons</option></select></label>
+        </div>
+        <div class="archive-search-row">
+          <label class="archive-search-label">Search race teams or athletes<input id="teamHistorySearch" type="search" placeholder="Search race team, athlete or manufacturer…" autocomplete="off"></label>
+          <button type="button" class="btn alt" id="clearTeamHistorySearch">Clear search</button>
+        </div>
+      </section>
+      <p id="teamHistoryCount" class="muted archive-directory-count">Loading race team history…</p>
+      <div id="teamHistoryMenu" class="directory-menu"></div>
+      <section id="teamHistoryDetail" class="directory-detail panel" hidden>
+        <button type="button" id="teamHistoryBack" class="btn alt">← All Race Teams</button>
+        <div id="teamHistoryBanner" class="directory-selected-banner"></div>
+        <p id="teamHistorySummary" class="muted"></p>
+        <div id="teamHistoryRiders" class="table"></div>
+        <p id="teamHistoryEmpty" class="muted archive-empty" hidden>No athletes match these history filters.</p>
+      </section>
+    </section>
+
+    <section id="manufacturer-history" class="archive-view" hidden>
+      <div class="archive-section-heading">
+        <div><p class="eyebrow">MANUFACTURER DATABASE</p><h2>Manufacturer History</h2><p class="muted">Explore manufacturers recorded in historical results, select a branded banner to see the athletes, series, race teams and seasons associated with that manufacturer.</p></div>
+      </div>
+      <section class="panel archive-filter-panel">
+        <div class="archive-filter-grid archive-directory-filter-grid">
+          <label>Manufacturer<select id="manufacturerHistoryEntity" aria-label="Select manufacturer"><option value="">All Manufacturers</option></select></label>
+          <label>Series<select id="manufacturerHistorySeries" aria-label="Filter manufacturer history by series"><option value="">All series</option></select></label>
+          <label>Season<select id="manufacturerHistorySeason" aria-label="Filter manufacturer history by season"><option value="">All seasons</option></select></label>
+        </div>
+        <div class="archive-search-row">
+          <label class="archive-search-label">Search manufacturers or athletes<input id="manufacturerHistorySearch" type="search" placeholder="Search manufacturer, athlete or race team…" autocomplete="off"></label>
+          <button type="button" class="btn alt" id="clearManufacturerHistorySearch">Clear search</button>
+        </div>
+      </section>
+      <p id="manufacturerHistoryCount" class="muted archive-directory-count">Loading manufacturer history…</p>
+      <div id="manufacturerHistoryMenu" class="directory-menu"></div>
+      <section id="manufacturerHistoryDetail" class="directory-detail panel" hidden>
+        <button type="button" id="manufacturerHistoryBack" class="btn alt">← All Manufacturers</button>
+        <div id="manufacturerHistoryBanner" class="directory-selected-banner"></div>
+        <p id="manufacturerHistorySummary" class="muted"></p>
+        <div id="manufacturerHistoryRiders" class="table"></div>
+        <p id="manufacturerHistoryEmpty" class="muted archive-empty" hidden>No athletes match these history filters.</p>
       </section>
     </section>
   </main>
