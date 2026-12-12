@@ -414,7 +414,7 @@ function serveStatic(req, res, pathname) {
     if (statError || !stat.isFile()) { res.writeHead(404); res.end("Not found"); return; }
     res.writeHead(200, {
       "Content-Type": contentType(filePath),
-      "Cache-Control": filePath.endsWith(".html") || filePath.endsWith(".js") ? "no-cache" : "public, max-age=3600",
+      "Cache-Control": filePath.endsWith(".html") || filePath.endsWith(".js") || filePath.endsWith(".css") ? "no-cache" : "public, max-age=3600",
       "X-Content-Type-Options": "nosniff"
     });
     if (req.method === "HEAD") { res.end(); return; }
