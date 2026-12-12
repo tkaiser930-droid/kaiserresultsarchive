@@ -12,12 +12,12 @@ WHAT IT DOES
 - Includes an athlete directory with manufacturer and race-team associations.
 - Opens an athlete profile with recent recorded results, career rounds and segments, results by series/class, race-team history and an expandable older-results table.
 - Includes separate Team History and Manufacturer History pages. Both use the original site's branded banner-card directory interface, series/season filters, search, selected-entity banner and athlete history table.
-- Team and manufacturer history is built from recorded results, but an existing season athlete profile is authoritative for that rider's team/manufacturer association in that season. An explicitly blank profile value removes the old association, regardless of unrelated score edits; if the profile field is absent, the recorded result snapshot is retained. Profile-only records are not added to the results-based history directory.
+- Team and manufacturer history is built from recorded scoring results. The team/manufacturer saved on each historical scoring record is authoritative, including an explicitly empty value saved by the main site's historical correction tool. Current rider profiles are used only to fill legacy scoring rows that never stored those fields. Profile-only records are not added to the results-based history directory.
 - Lets users open a historical session from an athlete profile and see the full classification with that athlete highlighted.
 - Reads league-data/season-index.json and the individual league-data/seasons/YYYY.json.gz files from GitHub. Gzip-compressed season snapshots are decompressed on the archive server; older plain YYYY.json files and the former league-data/league-data.json active-season source remain supported as fallbacks.
-- Reuses the exact `github-backup.js` GitHub connector from the main Fantasy SMX site and follows the same season snapshot, timestamp, and split-save overlay merge contract. Matches the main site split-save format: it reads YYYY-state-overrides.json.gz and YYYY-scores-overrides.json.gz, applies changes only when baseSavedAt matches the season snapshot, merges athlete/team upserts and deletes, and applies score upserts and deletes. This is required for the archive to show the same current data as the main site.
+- Uses the main Fantasy SMX server's actual `loadSeasonDatabase()`, `loadSeasonOverlay()`, `getSeasonRemote()` and `applySeasonOverlays()` implementation from the supplied main-site source package. The archive routes delegate season reads to that code rather than maintaining a second overlay merger. The vendored `main-reader/` JavaScript dependencies are byte-for-byte copies of the supplied main site; the embedded reader has read-only guards so legacy migration and season-index registration never write to LeagueSave.
 - Resolves the repository default branch automatically when GITHUB_BRANCH is blank, and falls back to the repository default if a configured GITHUB_BRANCH no longer exists. The Refresh data control bypasses both browser and server file caches and re-reads the index, base seasons and overlays from GitHub. The archive remains read-only; it never writes to LeagueSave.
-- Exposes a live read diagnostic at /api/archive/diagnostics?year=2020 (replace the year as needed). It reports the resolved GitHub repository/branch, base-file path and SHA, each override file's SHA and baseSavedAt match, whether the overlay was actually applied, and the number of rider/team/result updates merged.
+- Exposes a read diagnostic at /api/archive/diagnostics?year=2020 (replace the year as needed). It identifies the Fantasy SMX reader, repository, active season, saved timestamp, per-collection update timestamps and effective athlete/team/result counts.
 
 GITHUB CONNECTION
 -----------------
@@ -35,7 +35,7 @@ Required environment variables:
 
 The repository and data paths already have the values shown above as defaults. Only GITHUB_TOKEN is required for a standard deployment. Leave GITHUB_BRANCH blank unless you intentionally want to pin a branch. A fine-grained token scoped to the LeagueSave repository with read-only Contents access is sufficient. Metadata read access may also be required by GitHub when creating the token.
 
-The archive caches loaded season data in the server process, matching the main site's season-loader behavior. The Refresh data control clears the season and override caches and forces a fresh read of the season index, base snapshots and override files, then reloads all season data needed by Team History and Manufacturer History.
+The archive uses the main site's season caches and explicit GitHub reload method. The Refresh data control clears the main reader's season and override caches, refreshes the season index, and reloads the base snapshot and override files before rebuilding Team History and Manufacturer History.
 
 RUN LOCALLY
 -----------
@@ -47,10 +47,10 @@ RUN LOCALLY
 
 DEPLOY AS A SEPARATE RENDER WEBSITE
 -----------------------------------
-1. Put the contents of this folder in a separate GitHub repository, for example Kaiser-Motorsports-Results-Archive. Keep the folder's index.html, server.js, archive.js, github-backup.js, styles.css, archive.css, assets/, package.json, render.yaml and Dockerfile together at the repository root.
+1. Put the contents of this folder in a separate GitHub repository, for example Kaiser-Motorsports-Results-Archive. Keep index.html, server.js, archive.js, github-backup.js, the complete main-reader/ folder, styles.css, archive.css, assets/, package.json, render.yaml and Dockerfile together at the repository root.
 2. In Render, create a new Web Service connected to that archive repository. The included render.yaml defines the Node service and health check.
 3. Add the GITHUB_TOKEN environment variable in Render. Use a token that can read the existing tkaiser930-droid/LeagueSave repository. Do not paste the token into archive.js, index.html, or any other browser file.
-4. Confirm GITHUB_REPOSITORY is tkaiser930-droid/LeagueSave. Leave GITHUB_BRANCH blank to follow the repository default branch, or set it explicitly if required.
+4. Confirm GITHUB_REPOSITORY is tkaiser930-droid/LeagueSave. Leave GITHUB_BRANCH blank, matching the main Fantasy SMX service, so both resolve the repository's actual default branch.
 5. Deploy the new service. Its home page is the independent archive website; its data is read from the same LeagueSave repository used by the league app.
 
 The archive is intentionally read-only. It has no scoring, roster, commissioner, save or write endpoints. It does not require a separate data repository and does not change the existing LeagueSave service.
@@ -61,7 +61,7 @@ TROUBLESHOOTING
 - A GitHub 401 means the token is invalid or expired.
 - A GitHub 403 means the token does not have Contents: Read permission for LeagueSave.
 - A GitHub 404 means a repository or file path was not found. The configured paths are league-data/season-index.json, league-data/seasons/YYYY.json.gz, and the optional YYYY-state-overrides.json.gz / YYYY-scores-overrides.json.gz files. Missing override files are normal for seasons that have no split updates. The archive falls back to the legacy league-data/seasons/YYYY.json file, and for the active season only, league-data/league-data.json.
-- To verify a specific historical season, open /api/archive/diagnostics?year=2020 or /api/archive/diagnostics?year=2024 on the deployed archive. Both overrides should report baseMatches=true when present. The diagnostics include state profile upsert/delete counts and result upsert/delete counts. If the endpoint shows the expected updates but a page still looks stale, use Refresh data and check that page's season filter. If it reports the wrong repository, branch, or base path, correct the matching Render environment variable.
+- To verify a specific historical season, open /api/archive/diagnostics?year=2020 or /api/archive/diagnostics?year=2024 on the deployed archive. Confirm the response identifies the Fantasy SMX server reader and the expected collection update timestamps and effective record counts. Use Refresh data after the main site has saved changes. Confirm the archive and main site use the same repository, season directory, season index path and blank GITHUB_BRANCH setting.
 - The page defaults to the newest season with recorded scores. If the current season has no scores yet, it automatically opens the most recent prior season that does.
 
 Triumph logo

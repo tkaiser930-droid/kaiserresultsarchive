@@ -11,6 +11,8 @@ const read = file => fs.readFileSync(path.join(root, file), "utf8");
 
 const html = read("index.html");
 const server = read("server.js");
+const mainReaderServer = read("main-reader/server.js");
+const mainReaderBackup = read("main-reader/github-backup.js");
 const githubBackup = read("github-backup.js");
 const client = read("archive.js");
 const css = read("archive.css");
@@ -23,26 +25,25 @@ assert.doesNotMatch(html, /href="https:\/\/github\.com\/tkaiser930-droid\/League
 assert.match(server, /DEFAULT_REPOSITORY = "tkaiser930-droid\/LeagueSave"/);
 assert.match(server, /SEASON_INDEX_PATH/);
 assert.match(server, /SEASON_DIRECTORY/);
-assert.match(server, /\.json\.gz/);
 assert.match(server, /createGithubBackup/);
-assert.match(githubBackup, /gunzipSync/);
-assert.match(server, /githubBackup\.getLatestLeagueData/);
-assert.match(server, /legacy-data|LEGACY_DATA_PATH/);
-assert.match(server, /GITHUB_TOKEN/);
+assert.match(server, /require\("\.\/main-reader\/server"\)/);
+assert.match(server, /mainSeasonReader\.loadSeasonDatabase/);
+assert.match(server, /mainSeasonReader\.reloadSeasonFromGithub/);
+assert.match(server, /KF_READER_READ_ONLY = "true"/);
+assert.match(mainReaderServer, /async function loadSeasonDatabase\(year\)/);
+assert.match(mainReaderServer, /async function loadSeasonOverlay\(/);
+assert.match(mainReaderServer, /async function applySeasonOverlays\(/);
+assert.match(mainReaderServer, /async function getSeasonRemote\(/);
+assert.match(mainReaderServer, /READ_ONLY_READER/);
+assert.match(mainReaderBackup, /gunzipSync/);
+assert.match(githubBackup, /default_branch/);
 assert.match(server, /req\.method !== "GET" && req\.method !== "HEAD"/);
 assert.match(server, /This archive is read-only/);
 assert.match(server, /\/api\/archive\/seasons/);
 assert.match(server, /\/api\/archive\/season/);
-assert.match(server, /seasonOverlayPath/);
-assert.match(server, /\$\{Number\(year\)\}-\$\{kind\}-overrides\.json\.gz/);
-assert.match(server, /baseSavedAt/);
-assert.match(server, /scoreUpserts/);
-assert.match(server, /scoreDeletes/);
-assert.match(server, /entityUpserts/);
-assert.match(server, /entityDeletes/);
-assert.match(server, /GITHUB_DATA_PATH/);
-assert.match(githubBackup, /default_branch/);
 assert.match(server, /options\.force/);
+assert.doesNotMatch(server, /loadSeasonDatabaseFromGithub/);
+assert.doesNotMatch(server, /function applySeasonOverlay/);
 
 assert.match(client, /resultGroupId/);
 assert.match(client, /makeCareerHistory/);
@@ -118,8 +119,8 @@ const scoresOverlay2024 = {
   keyUpdatedAt: { kaiserFantasyScores: 300 },
   state: {},
   scoreUpserts: {
-    "id:s1": { id: "s1", riderId: "r1", riderName: "Updated Rider", event: "A", place: 1, raceTeam: "Updated Team" },
-    "id:s3": { id: "s3", riderId: "r3", riderName: "Overlay Rider", event: "C", place: 1 }
+    "id:s1": { id: "s1", riderId: "r1", riderName: "Updated Rider", event: "A", place: 1, riderRaceTeam: "Updated Team", manufacturer: "Kawasaki" },
+    "id:s3": { id: "s3", riderId: "r3", riderName: "Overlay Rider", event: "C", place: 1, riderRaceTeam: "", raceTeam: "", manufacturer: "" }
   },
   scoreDeletes: ["id:s2"]
 };
@@ -240,18 +241,19 @@ async function integrationCheck() {
     assert.equal(split.state.kaiserFantasyTeams[0].name, "Updated Team", "the state overlay updates race-team records");
     assert.equal(split.state.kaiserFantasyScores.length, 2, "score overlay deletes and upserts are merged");
     assert.equal(split.state.kaiserFantasyScores.find(item => item.id === "s1").place, 1);
+    assert.equal(split.state.kaiserFantasyScores.find(item => item.id === "s1").riderRaceTeam, "Updated Team", "the same score-row attribution written by the main site's historical correction is merged");
+    assert.equal(split.state.kaiserFantasyScores.find(item => item.id === "s3").riderRaceTeam, "", "an explicit historical team removal is preserved as an empty string");
     assert.equal(split.state.kaiserFantasyScores.some(item => item.id === "s2"), false);
     assert.equal(split.state.kaiserFantasyScores.some(item => item.id === "s3"), true);
-    assert.deepEqual(split.overlaysApplied, { state: true, scores: true });
-    assert.equal(split.sourceDiagnostics.base.savedAt, 1000);
-    assert.equal(split.sourceDiagnostics.overlays.state.baseMatches, true);
-    assert.equal(split.sourceDiagnostics.overlays.state.entityUpsertsApplied, 3);
-    assert.equal(split.sourceDiagnostics.overlays.scores.scoreUpsertsApplied, 2);
-    assert.equal(split.sourceDiagnostics.overlays.scores.scoreDeletesApplied, 1);
+    assert.match(split.sourceDiagnostics.reader, /Fantasy SMX server\.js/);
+    assert.equal(split.sourceDiagnostics.keyUpdatedAt.kaiserFantasyAthletes, 200);
+    assert.equal(split.sourceDiagnostics.keyUpdatedAt.kaiserFantasyScores, 300);
+    assert.deepEqual(split.sourceDiagnostics.effective, { athletes: 2, teams: 1, scores: 2 });
     const diagnosticsResponse = await fetch(`${base}/api/archive/diagnostics?year=2024`);
     assert.equal(diagnosticsResponse.status, 200);
     const diagnostics = await diagnosticsResponse.json();
-    assert.equal(diagnostics.sourceDiagnostics.overlays.scores.applied, true);
+    assert.match(diagnostics.sourceDiagnostics.reader, /Fantasy SMX server\.js/);
+    assert.equal(diagnostics.sourceDiagnostics.keyUpdatedAt.kaiserFantasyScores, 300);
 
     const legacyResponse = await fetch(`${base}/api/archive/season?year=2025`);
     assert.equal(legacyResponse.status, 200);
@@ -259,7 +261,7 @@ async function integrationCheck() {
     assert.equal(legacy.seasonYear, 2025);
     assert.equal(legacy.state.kaiserFantasyAthletes[0].name, "Legacy Rider", "the archive still reads old plain season JSON");
     assert.equal(legacy.state.kaiserFantasyAthletes[0].name === "Stale Overlay Must Not Apply", false, "overlays for a different baseSavedAt are ignored");
-    assert.equal(legacy.sourceDiagnostics.overlays.state.baseMatches, false, "stale base mismatch is exposed for diagnosis");
+    assert.match(legacy.sourceDiagnostics.reader, /Fantasy SMX server\.js/);
 
     const activeLegacyResponse = await fetch(`${base}/api/archive/season?year=2027`);
     assert.equal(activeLegacyResponse.status, 200);

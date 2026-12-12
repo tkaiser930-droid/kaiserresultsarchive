@@ -1160,17 +1160,24 @@ function historyAssociationRecord(record, database) {
     (record?.riderId && String(item?.id || item?.riderId || "") === String(record.riderId)) ||
     (record?.riderName && norm(item?.name || item?.riderName) === norm(record.riderName || record.athleteName))
   );
-  if (!rider) return enriched;
-
-  // The main site's season athlete profile is the authoritative association
-  // for Team History. Collection timestamps are independent: an unrelated score
-  // edit must never make an older result snapshot override a saved rider profile.
-  // Preserve the result snapshot only when the profile field is absent; an
-  // explicitly empty profile value means the rider was removed from that team.
-  const hasRaceTeam = Object.prototype.hasOwnProperty.call(rider, "raceTeam") || Object.prototype.hasOwnProperty.call(rider, "riderRaceTeam");
-  const hasManufacturer = Object.prototype.hasOwnProperty.call(rider, "manufacturer");
-  if (hasRaceTeam) enriched.riderRaceTeam = clean(Object.prototype.hasOwnProperty.call(rider, "raceTeam") ? rider.raceTeam : rider.riderRaceTeam);
-  if (hasManufacturer) enriched.manufacturer = clean(rider.manufacturer);
+  // Team History represents historical scoring attribution, not today's rider
+  // profile. Fantasy SMX's historical correction tool writes riderRaceTeam (and
+  // manufacturer) directly onto the selected scoring records. Those saved fields
+  // must win even when explicitly empty; a profile is only a fallback for legacy
+  // score rows that never stored the attribution fields at all.
+  if (Object.prototype.hasOwnProperty.call(record || {}, "riderRaceTeam")) {
+    enriched.riderRaceTeam = clean(record.riderRaceTeam);
+  } else if (Object.prototype.hasOwnProperty.call(record || {}, "raceTeam")) {
+    enriched.riderRaceTeam = clean(record.raceTeam);
+  } else if (rider) {
+    if (Object.prototype.hasOwnProperty.call(rider, "raceTeam")) enriched.riderRaceTeam = clean(rider.raceTeam);
+    else if (Object.prototype.hasOwnProperty.call(rider, "riderRaceTeam")) enriched.riderRaceTeam = clean(rider.riderRaceTeam);
+  }
+  if (Object.prototype.hasOwnProperty.call(record || {}, "manufacturer")) {
+    enriched.manufacturer = clean(record.manufacturer);
+  } else if (rider && Object.prototype.hasOwnProperty.call(rider, "manufacturer")) {
+    enriched.manufacturer = clean(rider.manufacturer);
+  }
   return enriched;
 }
 
@@ -1293,23 +1300,12 @@ async function ensureEntityHistory() {
     });
     state.entityHistory = buildEntityHistory(seasons);
     const missing = state.entityHistory.missingYears.length;
-    const updateSeasons = [...seasons.entries()]
-      .filter(([, database]) => database?.sourceDiagnostics?.overlays?.state?.applied || database?.sourceDiagnostics?.overlays?.scores?.applied)
-      .sort((a, b) => Number(b[0]) - Number(a[0]));
-    const updateSummary = updateSeasons.slice(0, 5).map(([year, database]) => {
-      const stateInfo = database.sourceDiagnostics.overlays.state;
-      const scoreInfo = database.sourceDiagnostics.overlays.scores;
-      const profileCount = Number(stateInfo.entityUpsertsApplied || 0) + Number(stateInfo.entityDeletesApplied || 0);
-      const scoreCount = Number(scoreInfo.scoreUpsertsApplied || 0) + Number(scoreInfo.scoreDeletesApplied || 0);
-      const parts = [];
-      if (profileCount) parts.push(`${profileCount} rider/team profile changes`);
-      else if (stateInfo.applied) parts.push("rider/team profile save applied");
-      if (scoreCount) parts.push(`${scoreCount} historical result changes`);
-      else if (scoreInfo.applied) parts.push("historical result save applied");
-      return `${year}: ${parts.join(", ")}`;
-    });
-    const updateLabel = updateSummary.length ? ` · saved edits applied — ${updateSummary.join("; ")}${updateSeasons.length > 5 ? `; +${updateSeasons.length - 5} more seasons` : ""}` : "";
-    setStatus(missing ? `Connected · loaded history with ${missing} unavailable season${missing === 1 ? "" : "s"}${updateLabel}` : `Connected · complete team and manufacturer history loaded${updateLabel}`, missing ? "loading" : "connected");
+    setStatus(
+      missing
+        ? `Connected · loaded history with ${missing} unavailable season${missing === 1 ? "" : "s"}`
+        : "Connected · complete team and manufacturer history loaded",
+      missing ? "loading" : "connected"
+    );
     populateEntityHistoryFilters("teams");
     populateEntityHistoryFilters("manufacturers");
     renderEntityHistory("teams");
@@ -1475,16 +1471,8 @@ async function changeRaceSeason(year, force = false) {
   renderAthleteSeriesFilter();
   renderAthletes();
   const diagnostics = database.sourceDiagnostics;
-  if (diagnostics) {
-    const stateInfo = diagnostics.overlays?.state;
-    const scoreInfo = diagnostics.overlays?.scores;
-    const parts = [];
-    if (stateInfo?.applied) parts.push(`${stateInfo.entityUpsertsApplied || stateInfo.stateCollectionsApplied?.length || 0} rider/team profile updates`);
-    if (scoreInfo?.applied) parts.push(`${scoreInfo.scoreUpsertsApplied || 0} historical result updates`);
-    const notApplied = [stateInfo, scoreInfo].filter(item => item?.found && !item.baseMatches).length;
-    const summary = parts.length ? ` · ${parts.join(" + ")} applied` : " · no newer override updates for this year";
-    const warning = notApplied ? ` · ${notApplied} override file(s) do not match this base snapshot` : "";
-    setStatus(`Connected · ${year} loaded from ${diagnostics.repository}/${diagnostics.branch}${summary}${warning}`, notApplied ? "loading" : "connected");
+  if (diagnostics?.reader) {
+    setStatus(`Connected · ${year} loaded using the Fantasy SMX season reader`, "connected");
   } else setStatus(`Connected · ${year} season loaded from LeagueSave`, "connected");
 }
 
