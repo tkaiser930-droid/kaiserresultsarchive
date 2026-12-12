@@ -79,3 +79,7 @@ body{background-color:#0c0d12;background-image:linear-gradient(180deg,rgba(7,8,1
 .archive-wrap .historical-race-selected-brand-logo {
   background: transparent !important;
 }
+
+/* Separate current-season profile associations from immutable scored-result snapshots. */
+.history-profile-association { margin-top: 5px; color: #d5d7dc; font-size: 0.78rem; line-height: 1.35; }
+.history-profile-association span { color: #f2d16b; font-weight: 700; margin-right: 4px; }

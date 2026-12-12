@@ -12,11 +12,12 @@ WHAT IT DOES
 - Includes an athlete directory with manufacturer and race-team associations.
 - Opens an athlete profile with recent recorded results, career rounds and segments, results by series/class, race-team history and an expandable older-results table.
 - Includes separate Team History and Manufacturer History pages. Both use the original site's branded banner-card directory interface, series/season filters, search, selected-entity banner and athlete history table.
-- Team and manufacturer history are reconstructed from the associations saved on each season's recorded result entries, rather than assuming the athlete's latest association applied to earlier seasons.
+- Team and manufacturer history combines the race-team/manufacturer snapshots saved on individual results with the rider's saved season-profile associations. Profile-only association changes appear separately as "Season profile" and do not rewrite historical scored-result snapshots.
 - Lets users open a historical session from an athlete profile and see the full classification with that athlete highlighted.
 - Reads league-data/season-index.json and the individual league-data/seasons/YYYY.json.gz files from GitHub. Gzip-compressed season snapshots are decompressed on the archive server; older plain YYYY.json files and the former league-data/league-data.json active-season source remain supported as fallbacks.
 - Matches the main site split-save format: it reads YYYY-state-overrides.json.gz and YYYY-scores-overrides.json.gz, applies changes only when baseSavedAt matches the season snapshot, merges athlete/team upserts and deletes, and applies score upserts and deletes. This is required for the archive to show the same current data as the main site.
-- Resolves the repository default branch automatically when GITHUB_BRANCH is blank. The Refresh data control bypasses both browser and server file caches and re-reads the index, base seasons and overlays from GitHub. The archive remains read-only; it never writes to LeagueSave.
+- Resolves the repository default branch automatically when GITHUB_BRANCH is blank, and falls back to the repository default if a configured GITHUB_BRANCH no longer exists. The Refresh data control bypasses both browser and server file caches and re-reads the index, base seasons and overlays from GitHub. The archive remains read-only; it never writes to LeagueSave.
+- Exposes a live read diagnostic at /api/archive/diagnostics?year=2020 (replace the year as needed). It reports the resolved GitHub repository/branch, base-file path and SHA, each override file's SHA and baseSavedAt match, whether the overlay was actually applied, and the number of rider/team/result updates merged.
 
 GITHUB CONNECTION
 -----------------
@@ -59,7 +60,8 @@ TROUBLESHOOTING
 - A 503 or "missing GitHub connection settings" means GITHUB_TOKEN is not set on the archive hosting service.
 - A GitHub 401 means the token is invalid or expired.
 - A GitHub 403 means the token does not have Contents: Read permission for LeagueSave.
-- A GitHub 404 means the repository, branch or season file path was not found. The configured paths are league-data/season-index.json, league-data/seasons/YYYY.json.gz, and the optional YYYY-state-overrides.json.gz / YYYY-scores-overrides.json.gz files. Missing override files are normal for seasons that have no split updates. The archive falls back to the legacy league-data/seasons/YYYY.json file, and for the active season only, league-data/league-data.json.
+- A GitHub 404 means a repository or file path was not found. The configured paths are league-data/season-index.json, league-data/seasons/YYYY.json.gz, and the optional YYYY-state-overrides.json.gz / YYYY-scores-overrides.json.gz files. Missing override files are normal for seasons that have no split updates. The archive falls back to the legacy league-data/seasons/YYYY.json file, and for the active season only, league-data/league-data.json.
+- To verify a specific historical season, open /api/archive/diagnostics?year=2020 or /api/archive/diagnostics?year=2024 on the deployed archive. Both overrides should report baseMatches=true when present. The diagnostics include state profile upsert/delete counts and result upsert/delete counts. If the endpoint shows the expected updates but a page still looks stale, use Refresh data and check that page's season filter. If it reports the wrong repository, branch, or base path, correct the matching Render environment variable.
 - The page defaults to the newest season with recorded scores. If the current season has no scores yet, it automatically opens the most recent prior season that does.
 
 Triumph logo

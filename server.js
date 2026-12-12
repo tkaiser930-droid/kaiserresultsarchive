@@ -46,6 +46,7 @@ const STATE_KEYS = [
 ];
 const STATE_KEY_SET = new Set(STATE_KEYS);
 const cache = new Map();
+const fileMetadata = new Map();
 const inFlight = new Map();
 let resolvedBranch = "";
 let resolvedBranchAt = 0;
@@ -134,12 +135,26 @@ async function githubApiJson(url, label, options = {}) {
 }
 
 async function resolveBranch(force = false) {
-  if (BRANCH_OVERRIDE) return BRANCH_OVERRIDE;
   if (!force && resolvedBranch && Date.now() - resolvedBranchAt < 5 * 60 * 1000) return resolvedBranch;
   if (!force && resolvedBranchPromise) return resolvedBranchPromise;
   const task = (async () => {
     const repository = await githubApiJson(repoApiPath(""), "LeagueSave repository settings");
-    const branch = String(repository.default_branch || "main").trim() || "main";
+    const defaultBranch = String(repository.default_branch || "main").trim() || "main";
+    const preferredBranch = BRANCH_OVERRIDE || defaultBranch;
+    const readBranch = async branch => {
+      await githubApiJson(repoApiPath(`/git/ref/heads/${encodedRepoPath(branch)}`), `LeagueSave branch ${branch}`);
+      return branch;
+    };
+    let branch = preferredBranch;
+    try {
+      branch = await readBranch(preferredBranch);
+    } catch (error) {
+      if (Number(error.status) !== 404 || preferredBranch === defaultBranch) throw error;
+      // Match the main site's GitHub connector: a stale GITHUB_BRANCH override
+      // falls back to the repository's current default branch.
+      branch = await readBranch(defaultBranch);
+      console.warn(`Configured GitHub branch "${preferredBranch}" was not found; using repository default branch "${defaultBranch}".`);
+    }
     resolvedBranch = branch;
     resolvedBranchAt = Date.now();
     return branch;
@@ -175,7 +190,7 @@ async function githubJsonFile(repositoryPath, options = {}) {
   const cacheKey = `${REPOSITORY}|${branch}|${repositoryPath}`;
   const force = options.force === true;
   const cached = cache.get(cacheKey);
-  if (force) cache.delete(cacheKey);
+  if (force) { cache.delete(cacheKey); fileMetadata.delete(cacheKey); }
   if (!force && cached && Date.now() - cached.loadedAt < CACHE_TTL_MS) return cached.data;
   if (!force && inFlight.has(cacheKey)) return inFlight.get(cacheKey);
 
@@ -213,7 +228,15 @@ async function githubJsonFile(repositoryPath, options = {}) {
     }
 
     const data = parseStoredJson(storedBytes, repositoryPath);
-    cache.set(cacheKey, { data, loadedAt: Date.now() });
+    const loadedAt = Date.now();
+    cache.set(cacheKey, { data, loadedAt });
+    fileMetadata.set(cacheKey, {
+      repositoryPath, branch, sha: String(file.sha || ""),
+      size: Number(file.size || storedBytes.length || 0),
+      encoding: String(file.encoding || "blob"),
+      gzip: storedBytes.length >= 2 && storedBytes[0] === 0x1f && storedBytes[1] === 0x8b,
+      loadedAt
+    });
     return data;
   })();
   inFlight.set(requestKey, promise);
@@ -285,8 +308,17 @@ function scoreOverlayRecordKey(record, index = 0) {
   return `legacy:${identity || `row-${index}`}`;
 }
 function applySeasonOverlay(database, overlay, kind, baseSavedAt) {
-  if (!overlay || Number(overlay.baseSavedAt || 0) !== Number(baseSavedAt || 0)) return database;
-  const keyUpdatedAt = overlay.keyUpdatedAt && typeof overlay.keyUpdatedAt === "object" ? overlay.keyUpdatedAt : {};
+  const keyUpdatedAt = overlay?.keyUpdatedAt && typeof overlay.keyUpdatedAt === "object" ? overlay.keyUpdatedAt : {};
+  const result = {
+    kind, found: !!overlay,
+    baseSavedAt: Number(overlay?.baseSavedAt || 0),
+    expectedBaseSavedAt: Number(baseSavedAt || 0),
+    baseMatches: !!overlay && Number(overlay.baseSavedAt || 0) === Number(baseSavedAt || 0),
+    applied: false, stateCollectionsApplied: [], entityUpsertsApplied: 0, entityDeletesApplied: 0,
+    scoreUpsertsApplied: 0, scoreDeletesApplied: 0, reason: ""
+  };
+  if (!overlay) { result.reason = "override-file-not-found"; return result; }
+  if (!result.baseMatches) { result.reason = "base-snapshot-mismatch"; return result; }
 
   for (const [key, value] of Object.entries(overlay.state || {})) {
     if (!STATE_KEY_SET.has(key)) continue;
@@ -295,6 +327,7 @@ function applySeasonOverlay(database, overlay, kind, baseSavedAt) {
       database.state[key] = value;
       database.keyUpdatedAt[key] = overlayStamp;
       database.savedAt = Math.max(Number(database.savedAt || 0), overlayStamp, Number(overlay.savedAt || 0));
+      result.stateCollectionsApplied.push(key);
     }
   }
 
@@ -303,37 +336,49 @@ function applySeasonOverlay(database, overlay, kind, baseSavedAt) {
       ...(Array.isArray(overlay.entityDeletes) ? overlay.entityDeletes.map(item => ({ ...item, deleted: true })) : []),
       ...Object.values(overlay.entityUpserts || {}).map(item => ({ ...item, deleted: false }))
     ];
+    // Keep this identical to the main site's merge contract: individual
+    // patches only apply when that collection's overlay timestamp advances it.
     const eligibleCollections = new Set(["kaiserFantasyAthletes", "kaiserFantasyTeams"].filter(key => Number(keyUpdatedAt[key] || 0) > Number(database.keyUpdatedAt?.[key] || 0)));
     for (const patch of entityPatches) {
       const key = patch?.key;
       const entityId = String(patch?.id ?? "");
-      if (!["kaiserFantasyAthletes", "kaiserFantasyTeams"].includes(key) || !entityId) continue;
+      if (!eligibleCollections.has(key) || !entityId) continue;
       const rows = Array.isArray(database.state[key]) ? database.state[key] : [];
       const index = rows.findIndex(item => seasonEntityId(key, item) === entityId);
       if (patch.deleted) {
-        if (index >= 0) rows.splice(index, 1);
+        if (index >= 0) { rows.splice(index, 1); result.entityDeletesApplied++; }
       } else if (patch.value && typeof patch.value === "object" && !Array.isArray(patch.value)) {
         if (index >= 0) rows[index] = patch.value;
         else rows.push(patch.value);
+        result.entityUpsertsApplied++;
       }
       database.state[key] = rows;
     }
     for (const key of eligibleCollections) {
       database.keyUpdatedAt[key] = Number(keyUpdatedAt[key] || 0);
       database.savedAt = Math.max(Number(database.savedAt || 0), Number(keyUpdatedAt[key] || 0), Number(overlay.savedAt || 0));
+      if (!result.stateCollectionsApplied.includes(key)) result.stateCollectionsApplied.push(key);
     }
   }
 
   if (kind === "scores" && Number(keyUpdatedAt.kaiserFantasyScores || 0) > Number(database.keyUpdatedAt?.kaiserFantasyScores || 0)) {
     const records = Array.isArray(database.state.kaiserFantasyScores) ? database.state.kaiserFantasyScores : [];
     const byKey = new Map(records.map((record, index) => [scoreOverlayRecordKey(record, index), record]));
-    for (const key of overlay.scoreDeletes || []) byKey.delete(String(key));
-    for (const [key, record] of Object.entries(overlay.scoreUpserts || {})) byKey.set(key, record);
+    for (const key of overlay.scoreDeletes || []) {
+      if (byKey.delete(String(key))) result.scoreDeletesApplied++;
+    }
+    for (const [key, record] of Object.entries(overlay.scoreUpserts || {})) {
+      byKey.set(key, record);
+      result.scoreUpsertsApplied++;
+    }
     database.state.kaiserFantasyScores = [...byKey.values()];
     database.keyUpdatedAt.kaiserFantasyScores = Number(keyUpdatedAt.kaiserFantasyScores || 0);
     database.savedAt = Math.max(Number(database.savedAt || 0), database.keyUpdatedAt.kaiserFantasyScores, Number(overlay.savedAt || 0));
   }
-  return database;
+
+  result.applied = result.stateCollectionsApplied.length > 0 || result.entityUpsertsApplied > 0 || result.entityDeletesApplied > 0 || result.scoreUpsertsApplied > 0 || result.scoreDeletesApplied > 0;
+  result.reason = result.applied ? "applied" : "matched-base-no-newer-updates";
+  return result;
 }
 
 async function loadSeasonDatabase(year, activeYear, options = {}) {
@@ -363,23 +408,46 @@ async function loadSeasonDatabase(year, activeYear, options = {}) {
 
   const database = normalizeSeasonDatabase(base, target, activeYear);
   const baseSavedAt = Number(database.savedAt || 0);
+  const statePath = seasonOverlayPath(target, "state");
+  const scoresPath = seasonOverlayPath(target, "scores");
 
   // New LeagueSave saves write compact state and score overrides separately.
-  // Apply them only to the exact base snapshot they were created against; this
-  // mirrors the main site's applySeasonOverlays() contract.
+  // Apply them with the same timestamp and base-snapshot guards as the main site.
   const [stateOverlay, scoresOverlay] = await Promise.all([
-    optionalGithubJsonFile(seasonOverlayPath(target, "state"), { force }),
-    optionalGithubJsonFile(seasonOverlayPath(target, "scores"), { force })
+    optionalGithubJsonFile(statePath, { force }),
+    optionalGithubJsonFile(scoresPath, { force })
   ]);
-  applySeasonOverlay(database, stateOverlay, "state", baseSavedAt);
-  applySeasonOverlay(database, scoresOverlay, "scores", baseSavedAt);
-
-  // Kept for diagnostics and support tooling; do not expose credentials or
-  // write metadata to browser clients.
+  const stateResult = applySeasonOverlay(database, stateOverlay, "state", baseSavedAt);
+  const scoresResult = applySeasonOverlay(database, scoresOverlay, "scores", baseSavedAt);
+  const metaFor = repositoryPath => fileMetadata.get(`${REPOSITORY}|${resolvedBranch}|${repositoryPath}`) || null;
+  const baseMeta = metaFor(usedPath);
+  const stateMeta = metaFor(statePath);
+  const scoresMeta = metaFor(scoresPath);
   database.sourcePath = usedPath;
-  database.overlaysApplied = {
-    state: Boolean(stateOverlay && Number(stateOverlay.baseSavedAt || 0) === baseSavedAt),
-    scores: Boolean(scoresOverlay && Number(scoresOverlay.baseSavedAt || 0) === baseSavedAt)
+  database.overlaysApplied = { state: stateResult.applied, scores: scoresResult.applied };
+  database.sourceDiagnostics = {
+    repository: REPOSITORY,
+    branch: resolvedBranch || BRANCH_OVERRIDE || "unknown",
+    base: {
+      path: usedPath, sha: baseMeta?.sha || "", savedAt: baseSavedAt,
+      size: baseMeta?.size || 0, gzip: !!baseMeta?.gzip,
+      keyUpdatedAt: {
+        athletes: Number(database.keyUpdatedAt?.kaiserFantasyAthletes || 0),
+        teams: Number(database.keyUpdatedAt?.kaiserFantasyTeams || 0),
+        scores: Number(database.keyUpdatedAt?.kaiserFantasyScores || 0)
+      }
+    },
+    overlays: {
+      state: { ...stateResult, path: statePath, sha: stateMeta?.sha || "", size: stateMeta?.size || 0, savedAt: Number(stateOverlay?.savedAt || 0), keyUpdatedAt: stateOverlay?.keyUpdatedAt || {}, entityUpserts: Object.keys(stateOverlay?.entityUpserts || {}).length, entityDeletes: (stateOverlay?.entityDeletes || []).length },
+      scores: { ...scoresResult, path: scoresPath, sha: scoresMeta?.sha || "", size: scoresMeta?.size || 0, savedAt: Number(scoresOverlay?.savedAt || 0), keyUpdatedAt: scoresOverlay?.keyUpdatedAt || {}, scoreUpserts: Object.keys(scoresOverlay?.scoreUpserts || {}).length, scoreDeletes: (scoresOverlay?.scoreDeletes || []).length }
+    },
+    effective: {
+      athletes: database.state.kaiserFantasyAthletes.length,
+      teams: database.state.kaiserFantasyTeams.length,
+      scores: database.state.kaiserFantasyScores.length,
+      athletesWithTeam: database.state.kaiserFantasyAthletes.filter(item => String(item.raceTeam || "").trim()).length,
+      athletesWithManufacturer: database.state.kaiserFantasyAthletes.filter(item => String(item.manufacturer || "").trim()).length
+    }
   };
   return database;
 }
@@ -433,7 +501,7 @@ async function handle(req, res) {
       try { branch = await resolveBranch(forceRefresh); }
       catch (error) { return send(res, Number(error.status || 502), { ok: false, configured: true, repository: REPOSITORY, branch, error: error.message }); }
     }
-    return send(res, 200, { ok: true, configured: validConfig(), repository: REPOSITORY, branch, cacheTtlSeconds: Math.round(CACHE_TTL_MS / 1000), supportsSplitSaveOverlays: true });
+    return send(res, 200, { ok: true, configured: validConfig(), repository: REPOSITORY, branch, configuredBranchOverride: BRANCH_OVERRIDE || "(repository default)", seasonIndexPath: SEASON_INDEX_PATH, seasonDirectory: SEASON_DIRECTORY, cacheTtlSeconds: Math.round(CACHE_TTL_MS / 1000), supportsSplitSaveOverlays: true, diagnosticsPath: "/api/archive/diagnostics?year=2020" });
   }
 
   if (url.pathname === "/api/archive/seasons") {
@@ -442,6 +510,14 @@ async function handle(req, res) {
       activeYear: Number(index.activeYear || 2027),
       seasons: index.seasons && typeof index.seasons === "object" ? index.seasons : {}
     });
+  }
+
+  if (url.pathname === "/api/archive/diagnostics") {
+    const year = Number(url.searchParams.get("year"));
+    if (!validYear(year)) return send(res, 400, { error: "A season year from 2010 through 2099 is required." });
+    const index = await githubJsonFile(SEASON_INDEX_PATH, { force: forceRefresh, forceBranch: forceRefresh });
+    const database = await loadSeasonDatabase(year, Number(index.activeYear || 2027), { force: forceRefresh });
+    return send(res, 200, { ok: true, seasonYear: year, sourceDiagnostics: database.sourceDiagnostics || null });
   }
 
   if (url.pathname === "/api/archive/season") {

@@ -168,6 +168,12 @@ async function integrationCheck() {
       if (url.pathname === '/repos/tkaiser930-droid/LeagueSave') {
         return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200, headers: { 'Content-Type': 'application/vnd.github+json' } });
       }
+      if (url.pathname === '/repos/tkaiser930-droid/LeagueSave/git/ref/heads/missing-branch') {
+        return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404, headers: { 'Content-Type': 'application/vnd.github+json' } });
+      }
+      if (url.pathname === '/repos/tkaiser930-droid/LeagueSave/git/ref/heads/main') {
+        return new Response(JSON.stringify({ ref: 'refs/heads/main' }), { status: 200, headers: { 'Content-Type': 'application/vnd.github+json' } });
+      }
       const marker = '/contents/';
       if (url.pathname.includes(marker)) {
         const repositoryPath = decodeURIComponent(url.pathname.slice(url.pathname.indexOf(marker) + marker.length));
@@ -187,7 +193,7 @@ async function integrationCheck() {
     require(${JSON.stringify(path.join(root, "server.js"))});
   `;
   const child = spawn(process.execPath, ["-e", mockServer], {
-    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", GITHUB_TOKEN: "test-token", GITHUB_REPOSITORY: "tkaiser930-droid/LeagueSave", GITHUB_BRANCH: "", ARCHIVE_CACHE_TTL_MS: "300000" },
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", GITHUB_TOKEN: "test-token", GITHUB_REPOSITORY: "tkaiser930-droid/LeagueSave", GITHUB_BRANCH: "missing-branch", ARCHIVE_CACHE_TTL_MS: "300000" },
     stdio: ["ignore", "ignore", "pipe"]
   });
   let stderr = "";
@@ -209,8 +215,10 @@ async function integrationCheck() {
     assert.equal(health.ok, true);
     assert.equal(health.configured, true);
     assert.equal(health.repository, "tkaiser930-droid/LeagueSave");
-    assert.equal(health.branch, "main", "the archive resolves the repository default branch like the main site");
+    assert.equal(health.branch, "main", "the archive falls back to the repository default when a stale GITHUB_BRANCH override is configured");
+    assert.equal(health.configuredBranchOverride, "missing-branch");
     assert.equal(health.supportsSplitSaveOverlays, true);
+    assert.equal(health.diagnosticsPath, "/api/archive/diagnostics?year=2020");
 
     const indexResponse = await fetch(`${base}/api/archive/seasons`);
     assert.equal(indexResponse.status, 200);
@@ -230,6 +238,15 @@ async function integrationCheck() {
     assert.equal(split.state.kaiserFantasyScores.some(item => item.id === "s2"), false);
     assert.equal(split.state.kaiserFantasyScores.some(item => item.id === "s3"), true);
     assert.deepEqual(split.overlaysApplied, { state: true, scores: true });
+    assert.equal(split.sourceDiagnostics.base.savedAt, 1000);
+    assert.equal(split.sourceDiagnostics.overlays.state.baseMatches, true);
+    assert.equal(split.sourceDiagnostics.overlays.state.entityUpsertsApplied, 3);
+    assert.equal(split.sourceDiagnostics.overlays.scores.scoreUpsertsApplied, 2);
+    assert.equal(split.sourceDiagnostics.overlays.scores.scoreDeletesApplied, 1);
+    const diagnosticsResponse = await fetch(`${base}/api/archive/diagnostics?year=2024`);
+    assert.equal(diagnosticsResponse.status, 200);
+    const diagnostics = await diagnosticsResponse.json();
+    assert.equal(diagnostics.sourceDiagnostics.overlays.scores.applied, true);
 
     const legacyResponse = await fetch(`${base}/api/archive/season?year=2025`);
     assert.equal(legacyResponse.status, 200);
@@ -237,6 +254,7 @@ async function integrationCheck() {
     assert.equal(legacy.seasonYear, 2025);
     assert.equal(legacy.state.kaiserFantasyAthletes[0].name, "Legacy Rider", "the archive still reads old plain season JSON");
     assert.equal(legacy.state.kaiserFantasyAthletes[0].name === "Stale Overlay Must Not Apply", false, "overlays for a different baseSavedAt are ignored");
+    assert.equal(legacy.sourceDiagnostics.overlays.state.baseMatches, false, "stale base mismatch is exposed for diagnosis");
 
     const activeLegacyResponse = await fetch(`${base}/api/archive/season?year=2027`);
     assert.equal(activeLegacyResponse.status, 200);
