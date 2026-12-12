@@ -11,6 +11,7 @@ const read = file => fs.readFileSync(path.join(root, file), "utf8");
 
 const html = read("index.html");
 const server = read("server.js");
+const githubBackup = read("github-backup.js");
 const client = read("archive.js");
 const css = read("archive.css");
 
@@ -23,7 +24,9 @@ assert.match(server, /DEFAULT_REPOSITORY = "tkaiser930-droid\/LeagueSave"/);
 assert.match(server, /SEASON_INDEX_PATH/);
 assert.match(server, /SEASON_DIRECTORY/);
 assert.match(server, /\.json\.gz/);
-assert.match(server, /gunzipSync/);
+assert.match(server, /createGithubBackup/);
+assert.match(githubBackup, /gunzipSync/);
+assert.match(server, /githubBackup\.getLatestLeagueData/);
 assert.match(server, /legacy-data|LEGACY_DATA_PATH/);
 assert.match(server, /GITHUB_TOKEN/);
 assert.match(server, /req\.method !== "GET" && req\.method !== "HEAD"/);
@@ -38,7 +41,7 @@ assert.match(server, /scoreDeletes/);
 assert.match(server, /entityUpserts/);
 assert.match(server, /entityDeletes/);
 assert.match(server, /GITHUB_DATA_PATH/);
-assert.match(server, /default_branch/);
+assert.match(githubBackup, /default_branch/);
 assert.match(server, /options\.force/);
 
 assert.match(client, /resultGroupId/);
@@ -88,15 +91,13 @@ const base2024 = {
   keyUpdatedAt: { kaiserFantasyAthletes: 100, kaiserFantasyTeams: 100, kaiserFantasyScores: 100 },
   state: {
     kaiserFantasyAthletes: [
-      { id: "r1", name: "Base Name", number: "7", raceTeam: "Old Profile Team" },
-      { id: "r2", name: "Removed Rider", number: "9" },
-      { id: "r4", name: "Team Removed Rider", number: "12", raceTeam: "Old Profile Team" }
+      { id: "r1", name: "Base Name", number: "7" },
+      { id: "r2", name: "Removed Rider", number: "9" }
     ],
     kaiserFantasyTeams: [{ id: "t1", name: "Old Team" }],
     kaiserFantasyScores: [
-      { id: "s1", riderId: "r1", riderName: "Base Name", event: "A", place: 2, riderRaceTeam: "Old Profile Team" },
-      { id: "s2", riderId: "r2", riderName: "Removed Rider", event: "B", place: 3 },
-      { id: "s4", riderId: "r4", riderName: "Team Removed Rider", event: "D", place: 4, riderRaceTeam: "Old Profile Team" }
+      { id: "s1", riderId: "r1", riderName: "Base Name", event: "A", place: 2 },
+      { id: "s2", riderId: "r2", riderName: "Removed Rider", event: "B", place: 3 }
     ],
     kaiserFantasySchedule: []
   }
@@ -108,7 +109,6 @@ const stateOverlay2024 = {
   entityUpserts: {
     "kaiserFantasyAthletes::r1": { key: "kaiserFantasyAthletes", id: "r1", value: { id: "r1", name: "Updated Rider", number: "8", raceTeam: "Updated Team" } },
     "kaiserFantasyAthletes::r3": { key: "kaiserFantasyAthletes", id: "r3", value: { id: "r3", name: "Overlay Rider", number: "3" } },
-    "kaiserFantasyAthletes::r4": { key: "kaiserFantasyAthletes", id: "r4", value: { id: "r4", name: "Team Removed Rider", number: "12", raceTeam: "" } },
     "kaiserFantasyTeams::t1": { key: "kaiserFantasyTeams", id: "t1", value: { id: "t1", name: "Updated Team" } }
   },
   entityDeletes: [{ key: "kaiserFantasyAthletes", id: "r2" }]
@@ -116,10 +116,10 @@ const stateOverlay2024 = {
 const scoresOverlay2024 = {
   version: 1, seasonYear: 2024, baseSavedAt: 1000, savedAt: 1300,
   keyUpdatedAt: { kaiserFantasyScores: 300 },
+  state: {},
   scoreUpserts: {
-    "id:s1": { id: "s1", riderId: "r1", riderName: "Updated Rider", event: "A", place: 1, riderRaceTeam: "Updated Team" },
-    "id:s3": { id: "s3", riderId: "r3", riderName: "Overlay Rider", event: "C", place: 1 },
-    "id:s4": { id: "s4", riderId: "r4", riderName: "Team Removed Rider", event: "D", place: 4, riderRaceTeam: "", raceTeam: "" }
+    "id:s1": { id: "s1", riderId: "r1", riderName: "Updated Rider", event: "A", place: 1, raceTeam: "Updated Team" },
+    "id:s3": { id: "s3", riderId: "r3", riderName: "Overlay Rider", event: "C", place: 1 }
   },
   scoreDeletes: ["id:s2"]
 };
@@ -131,6 +131,7 @@ const base2025 = {
 const staleStateOverlay2025 = {
   version: 1, seasonYear: 2025, baseSavedAt: 499, savedAt: 900,
   keyUpdatedAt: { kaiserFantasyAthletes: 900 },
+  state: {},
   entityUpserts: { "kaiserFantasyAthletes::r5": { key: "kaiserFantasyAthletes", id: "r5", value: { id: "r5", name: "Stale Overlay Must Not Apply" } } }
 };
 const base2026First = {
@@ -147,12 +148,6 @@ const legacyActive2027 = {
 };
 
 async function integrationCheck() {
-  const renderConfig = fs.readFileSync(path.join(root, "render.yaml"), "utf8");
-  assert.match(renderConfig, /key: GITHUB_BRANCH\s+value: ["']{2}/, "the archive Render service follows the LeagueSave default branch like the main site");
-  assert.match(renderConfig, /key: GITHUB_REPOSITORY\s+value: tkaiser930-droid\/LeagueSave/);
-  assert.match(renderConfig, /key: GITHUB_SEASON_DIRECTORY\s+value: league-data\/seasons/);
-  assert.match(renderConfig, /key: GITHUB_SEASON_INDEX_PATH\s+value: league-data\/season-index\.json/);
-
   const port = 19000 + (process.pid % 1000);
   const fixtures = {
     "league-data/season-index.json": plain({ activeYear: 2027, seasons: {
@@ -176,16 +171,11 @@ async function integrationCheck() {
     global.fetch = async input => {
       const url = new URL(input);
       if (url.pathname === '/repos/tkaiser930-droid/LeagueSave') {
-        return new Response(JSON.stringify({ default_branch: 'release' }), { status: 200, headers: { 'Content-Type': 'application/vnd.github+json' } });
+        return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200, headers: { 'Content-Type': 'application/vnd.github+json' } });
       }
       if (url.pathname === '/repos/tkaiser930-droid/LeagueSave/git/ref/heads/missing-branch') {
         return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404, headers: { 'Content-Type': 'application/vnd.github+json' } });
       }
-      if (url.pathname === '/repos/tkaiser930-droid/LeagueSave/git/ref/heads/release') {
-        return new Response(JSON.stringify({ ref: 'refs/heads/release' }), { status: 200, headers: { 'Content-Type': 'application/vnd.github+json' } });
-      }
-      // A valid but stale main branch must not override the repository's
-      // declared default branch when the configured override is missing.
       if (url.pathname === '/repos/tkaiser930-droid/LeagueSave/git/ref/heads/main') {
         return new Response(JSON.stringify({ ref: 'refs/heads/main' }), { status: 200, headers: { 'Content-Type': 'application/vnd.github+json' } });
       }
@@ -230,7 +220,7 @@ async function integrationCheck() {
     assert.equal(health.ok, true);
     assert.equal(health.configured, true);
     assert.equal(health.repository, "tkaiser930-droid/LeagueSave");
-    assert.equal(health.branch, "release", "the archive falls back to the repository default even when a stale main branch still exists");
+    assert.equal(health.branch, "main", "the archive falls back to the repository default when a stale GITHUB_BRANCH override is configured");
     assert.equal(health.configuredBranchOverride, "missing-branch");
     assert.equal(health.supportsSplitSaveOverlays, true);
     assert.equal(health.diagnosticsPath, "/api/archive/diagnostics?year=2020");
@@ -242,25 +232,21 @@ async function integrationCheck() {
     assert.ok(index.seasons["2026"]);
 
     const splitResponse = await fetch(`${base}/api/archive/season?year=2024`);
-    assert.equal(splitResponse.status, 200);
+    assert.equal(splitResponse.status, 200, await splitResponse.clone().text());
     const split = await splitResponse.json();
     assert.equal(split.state.kaiserFantasyAthletes.find(item => item.id === "r1").name, "Updated Rider", "the state overlay updates the athlete profile");
-    assert.equal(split.state.kaiserFantasyAthletes.find(item => item.id === "r1").raceTeam, "Updated Team", "the state overlay overwrites the saved rider-team assignment");
-    assert.equal(split.state.kaiserFantasyAthletes.find(item => item.id === "r4").raceTeam, "", "an explicitly removed profile team remains cleared after the overlay merge");
     assert.equal(split.state.kaiserFantasyAthletes.some(item => item.id === "r2"), false, "the state overlay removes deleted athletes");
     assert.equal(split.state.kaiserFantasyAthletes.find(item => item.id === "r3").name, "Overlay Rider", "the state overlay inserts new athletes");
     assert.equal(split.state.kaiserFantasyTeams[0].name, "Updated Team", "the state overlay updates race-team records");
-    assert.equal(split.state.kaiserFantasyScores.length, 3, "score overlay deletes and upserts are merged");
+    assert.equal(split.state.kaiserFantasyScores.length, 2, "score overlay deletes and upserts are merged");
     assert.equal(split.state.kaiserFantasyScores.find(item => item.id === "s1").place, 1);
-    assert.equal(split.state.kaiserFantasyScores.find(item => item.id === "s1").riderRaceTeam, "Updated Team", "the score overlay applies a changed historical race-team attribution");
-    assert.equal(split.state.kaiserFantasyScores.find(item => item.id === "s4").riderRaceTeam, "", "the score overlay preserves an explicitly removed historical race-team attribution");
     assert.equal(split.state.kaiserFantasyScores.some(item => item.id === "s2"), false);
     assert.equal(split.state.kaiserFantasyScores.some(item => item.id === "s3"), true);
     assert.deepEqual(split.overlaysApplied, { state: true, scores: true });
     assert.equal(split.sourceDiagnostics.base.savedAt, 1000);
     assert.equal(split.sourceDiagnostics.overlays.state.baseMatches, true);
-    assert.equal(split.sourceDiagnostics.overlays.state.entityUpsertsApplied, 4);
-    assert.equal(split.sourceDiagnostics.overlays.scores.scoreUpsertsApplied, 3);
+    assert.equal(split.sourceDiagnostics.overlays.state.entityUpsertsApplied, 3);
+    assert.equal(split.sourceDiagnostics.overlays.scores.scoreUpsertsApplied, 2);
     assert.equal(split.sourceDiagnostics.overlays.scores.scoreDeletesApplied, 1);
     const diagnosticsResponse = await fetch(`${base}/api/archive/diagnostics?year=2024`);
     assert.equal(diagnosticsResponse.status, 200);

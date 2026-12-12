@@ -5,7 +5,7 @@
   "description": "Read-only Kaiser Motorsports race results archive backed by the LeagueSave GitHub repository.",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check archive.js && node tests/archive-data.test.js && node tests/archive-logos.test.js && node tests/archive-profile-plate.test.js && node tests/archive-flags.test.js && node tests/archive-athlete-class-filter.test.js && node tests/archive-team-manufacturer-history.test.js && node tests/archive-logo-background.test.js"
+    "check": "node --check server.js && node --check github-backup.js && node --check archive.js && node tests/archive-data.test.js && node tests/archive-logos.test.js && node tests/archive-profile-plate.test.js && node tests/archive-flags.test.js && node tests/archive-athlete-class-filter.test.js && node tests/archive-team-manufacturer-history.test.js && node tests/archive-logo-background.test.js"
   },
   "engines": {
     "node": ">=20"

@@ -11,19 +11,7 @@ services:
         sync: false
       - key: GITHUB_REPOSITORY
         value: tkaiser930-droid/LeagueSave
-      # Match the main Fantasy SMX service: blank means follow the repository's
-      # actual default branch, rather than pinning this read-only archive to main.
       - key: GITHUB_BRANCH
-        value: ""
-      - key: GITHUB_DATA_PATH
-        value: league-data/league-data.json
-      - key: GITHUB_SEASON_DIRECTORY
-        value: league-data/seasons
-      - key: GITHUB_SEASON_INDEX_PATH
-        value: league-data/season-index.json
-      - key: GITHUB_API_TIMEOUT_MS
-        value: "20000"
-      - key: GITHUB_API_MAX_ATTEMPTS
-        value: "4"
+        value: main
       - key: NODE_VERSION
-        value: "22"
+        value: 22

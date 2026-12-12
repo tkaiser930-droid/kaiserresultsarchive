@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const server = fs.readFileSync(path.join(root, "server.js"), "utf8");
 const renderer = fs.readFileSync(path.join(root, "archive.js"), "utf8");
 
-assert.match(html, /href="styles\.css"[\s\S]*href="archive\.css\?v=20261212-save-read-merge-2"/, "The cache-busted archive stylesheet must load after the source stylesheet");
+assert.match(html, /href="styles\.css"[\s\S]*href="archive\.css\?v=20261212-main-reader-team-history-authoritative-2"/, "The cache-busted archive stylesheet must load after the source stylesheet");
 assert.match(
   css,
   /\.archive-wrap \.archive-manufacturer img,[\s\S]*?\.archive-wrap \.archive-manufacturer-mark,[\s\S]*?\.archive-wrap \.athlete-manufacturer-logo,[\s\S]*?\.archive-wrap \.historical-race-selected-brand-logo-wrap\s*\{\s*background:\s*#777777\s*!important;\s*background-color:\s*#777777\s*!important;/,
