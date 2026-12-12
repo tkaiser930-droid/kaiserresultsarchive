@@ -347,15 +347,24 @@ function plateColors(record) {
   return colors;
 }
 
+function isMxonRecord(record) {
+  const series = norm(record?.series);
+  const division = norm(record?.division || record?.riderClass);
+  // Event records commonly store the event series as MXON while keeping the
+  // actual competition division as plain MXGP, MX2, or Open. Both forms must
+  // use the original flag-backed MXON plate treatment throughout the archive.
+  return series === "mxon" || series === "motocrossofnations" || division.startsWith("mxon");
+}
+
 function numberPlate(record) {
   const number = clean(record.riderNumber).replace(/^#+/, "");
   if (!number) return '<span class="race-number-slot" aria-hidden="true"></span>';
 
   // Reproduce the original site's special MXON plate. A recorded MXON title
   // uses the rider's scoring-time country flag behind a gold number; a regular
-  // MXON plate keeps the flag-backed white number treatment.
-  const division = norm(record.division || record.riderClass);
-  if (division.startsWith("mxon")) {
+  // MXON plate keeps the flag-backed white number treatment. Use event series
+  // as well as division so bare MXGP / MX2 / Open divisions are recognized.
+  if (isMxonRecord(record)) {
     const flag = nationalityFlag(record.nationality);
     if (record.riderMXONChampionAtScoring === true) {
       return `<span class="race-number race-number-mxon-champion" aria-label="Racing number ${esc(number)}, MXON champion">${flag ? `<span class="race-number-mxon-flag" aria-hidden="true">${flag}</span>` : ""}<span class="race-number-mxon-value">${esc(number)}</span></span>`;

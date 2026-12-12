@@ -18,6 +18,7 @@ function extractFunction(name) {
 const functions = [
   "seriesForDivision",
   "plateColors",
+  "isMxonRecord",
   "numberPlate",
   "findAthleteScore",
   "athletePlateSnapshotFromRecord",
@@ -181,6 +182,33 @@ assert.match(mxonChampionPlate, /race-number-mxon-flag/);
 assert.match(mxonChampionPlate, /🇳🇿/);
 assert.match(mxonChampionPlate, /race-number-mxon-value">7/);
 
+// MXON event score records store the competition division as plain MXGP,
+// MX2, or Open. The event's series is the authoritative signal for the
+// flag-backed plate and must override ordinary saved class/leader colours.
+for (const division of ["MXGP", "MX2", "Open"]) {
+  const mxonEventRecord = {
+    riderNumber: "25", riderName: "MXON Rider", series: "MXON", division,
+    riderClass: division, nationality: "GB",
+    riderPointsLeaderAtScoring: true,
+    riderNumberPlateBackgroundAtScoring: "#E60012",
+    riderNumberPlateInkAtScoring: "#FFFFFF"
+  };
+  assert.equal(context.isMxonRecord(mxonEventRecord), true, `${division} division is identified as an MXON event`);
+  const flagPlate = context.numberPlate(mxonEventRecord);
+  assert.match(flagPlate, /race-number-mxon-regular/, `${division} MXON event uses flag plate styling`);
+  assert.match(flagPlate, /🇬🇧/, `${division} MXON event uses the scoring-time nationality flag`);
+  assert.match(flagPlate, /race-number-mxon-regular-value">25/, `${division} MXON event keeps its saved number`);
+  assert.doesNotMatch(flagPlate, /--number-color:#E60012/, `${division} MXON flag style overrides normal saved leader colors`);
+}
+
+const mxonOpenChampion = context.numberPlate({
+  riderNumber: "7", series: "MXON", division: "Open", nationality: "NZ",
+  riderMXONChampionAtScoring: true
+});
+assert.match(mxonOpenChampion, /race-number-mxon-champion/);
+assert.match(mxonOpenChampion, /🇳🇿/);
+assert.match(mxonOpenChampion, /race-number-mxon-value">7/);
+
 // Verify both visible parts of the athlete's old-race dropdown use the
 // selected historical result record itself, not the athlete's current flags.
 const raceDropdownTable = context.renderHistoricalRaceTable([historicalSmxChampion], { id: "rider-1", name: "Test Rider" }, 2024);
@@ -188,4 +216,11 @@ assert.match(raceDropdownTable, /--number-color:#6B2FB9;--number-ink:#F2D16B/, "
 const raceDropdownBanner = context.renderHistoricalRaceBanner(historicalSmxChampion);
 assert.match(raceDropdownBanner, /--number-color:#6B2FB9;--number-ink:#F2D16B/, "selected athlete banner uses the historic champion snapshot");
 
-console.log("Athlete directory, history table, and historical race dropdown preserve scoring-time champion and points-leader number-plate styling.");
+const mxonEventTable = context.renderHistoricalRaceTable([{
+  riderNumber: "25", riderName: "MXON Rider", riderId: "mxon-rider",
+  series: "MXON", division: "MXGP", riderClass: "MXGP", nationality: "GB", place: 1
+}], null, 2026);
+assert.match(mxonEventTable, /race-number-mxon-regular/, "historical MXON event classification uses flag-backed number plates");
+assert.match(mxonEventTable, /🇬🇧/, "historical MXON event table uses the athlete's country flag");
+
+console.log("Athlete directory, history table, and historical race dropdown preserve scoring-time champion and points-leader number-plate styling, including all MXON event divisions.");
