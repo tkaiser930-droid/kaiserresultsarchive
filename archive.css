@@ -65,3 +65,12 @@ body{background-color:#0c0d12;background-image:linear-gradient(180deg,rgba(7,8,1
 
 /* Wider tables accommodate the restored Race Team column without squeezing saved details. */
 .archive-race-table table{min-width:1080px}.archive-profile-results table{min-width:1040px}.archive-wrap #athleteTable table{min-width:940px}
+
+/* Neutral logo backplates: use the same #777777 background for every
+   manufacturer and race-team image, regardless of the team's brand colour. */
+.archive-manufacturer img,
+.archive-manufacturer-mark,
+.athlete-manufacturer-logo,
+.historical-race-selected-brand-logo-wrap {
+  background-color: #777777;
+}

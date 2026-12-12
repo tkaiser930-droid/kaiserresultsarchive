@@ -16,6 +16,8 @@ assert.match(html, /data-view-link="manufacturers"/);
 assert.match(js, /function buildEntityHistory\(seasons\)/);
 assert.match(js, /riderRaceTeam/);
 assert.match(js, /function historyEntityBannerHTML\(group, kind/);
+assert.match(js, /const knownRaceTeam = isTeam \? raceTeamBrand\(group\.label\) : null/);
+assert.match(js, /if \(knownRaceTeam\) \{[\s\S]*?config = knownRaceTeam/);
 assert.match(js, /function renderEntityHistory\(kind\)/);
 assert.match(js, /ensureEntityHistory\(\)/);
 assert.match(js, /loadAllSeasonsForProfile/);

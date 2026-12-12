@@ -61,11 +61,13 @@ assert.equal(racingPointAsset.subarray(0, 4).toString("ascii"), "RIFF", "BWT Rac
 assert.equal(racingPointAsset.subarray(8, 12).toString("ascii"), "WEBP", "BWT Racing Point asset must use WebP format");
 assert.equal(racingPointAsset.length, 31242, "BWT Racing Point user asset must be bundled without modification");
 
-assert.match(js, /"AlphaTauri":\{"color":"#737B84","accent":"#737B84","number":"#737B84","image":"assets\/logos\/race-teams\/alphatauri\.svg","fit":"square"\}/);
-const alphaTauriAsset = fs.readFileSync(path.join(root, "assets/logos/race-teams/alphatauri.svg"), "utf8");
+assert.match(js, /"AlphaTauri":\{"color":"#737B84","accent":"#737B84","number":"#737B84","image":"assets\/logos\/race-teams\/scuderia-alphatauri-user\.svg","fit":"square"\}/);
+const alphaTauriAsset = fs.readFileSync(path.join(root, "assets/logos/race-teams/scuderia-alphatauri-user.svg"), "utf8");
 assert.match(alphaTauriAsset, /^<svg\b/);
 assert.match(alphaTauriAsset, /viewBox="0 0 59\.79 51\.234"/);
 assert.match(alphaTauriAsset, /fill="#011321"/);
+assert.equal(Buffer.byteLength(alphaTauriAsset), 12000, "AlphaTauri must use the exact uploaded SVG asset without modification");
+assert.doesNotMatch(js, /assets\/logos\/race-teams\/alphatauri\.svg/, "The old cached AlphaTauri logo path must no longer be referenced");
 
 assert.match(js, /function manufacturerBadge\(value\)/);
 assert.match(js, /class=\\?"brand-badge archive-manufacturer/);
@@ -104,6 +106,7 @@ for (const asset of [
   "assets/logos/alpine-bwt-2025.webp",
   "assets/logos/triumph-logo.png",
   "assets/logos/race-teams/aston-martin.svg",
+  "assets/logos/race-teams/scuderia-alphatauri-user.svg",
   "assets/logos/race-teams/cadillac-f1-team-2025.svg",
   "assets/logos/race-teams/renault-f1-team-2019.svg",
   "assets/logos/race-teams/bwt-racing-point-user.webp",

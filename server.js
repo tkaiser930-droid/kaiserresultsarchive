@@ -29,14 +29,27 @@ const PORT = Number(process.env.PORT || 10000);
 const HOST = process.env.HOST || "0.0.0.0";
 const DEFAULT_REPOSITORY = "tkaiser930-droid/LeagueSave";
 const REPOSITORY = String(process.env.GITHUB_REPOSITORY || DEFAULT_REPOSITORY).trim();
-const BRANCH = String(process.env.GITHUB_BRANCH || "main").trim() || "main";
+const REPOSITORY_PARTS = REPOSITORY.split("/");
+const BRANCH_OVERRIDE = String(process.env.GITHUB_BRANCH || "").trim();
 const TOKEN = String(process.env.GITHUB_TOKEN || "").trim();
-const SEASON_INDEX_PATH = "league-data/season-index.json";
-const SEASON_DIRECTORY = "league-data/seasons";
+const SEASON_INDEX_PATH = String(process.env.GITHUB_SEASON_INDEX_PATH || "league-data/season-index.json").trim();
+const SEASON_DIRECTORY = String(process.env.GITHUB_SEASON_DIRECTORY || "league-data/seasons").trim();
+const LEGACY_DATA_PATH = String(process.env.GITHUB_DATA_PATH || "league-data/league-data.json").trim();
 const CACHE_TTL_MS = Math.max(5000, Math.min(300000, Number(process.env.ARCHIVE_CACHE_TTL_MS || 30000)));
-const RESPONSE_TIMEOUT_MS = Math.max(10000, Math.min(120000, Number(process.env.GITHUB_API_TIMEOUT_MS || 60000)));
+const RESPONSE_TIMEOUT_MS = Math.max(5000, Math.min(60000, Number(process.env.GITHUB_API_TIMEOUT_MS || 20000)));
+const API_MAX_ATTEMPTS = Math.max(1, Math.min(5, Number(process.env.GITHUB_API_MAX_ATTEMPTS || 4)));
+const MAX_JSON_BYTES = 64 * 1024 * 1024;
+const STATE_KEYS = [
+  "kaiserFantasyAthletes", "kaiserFantasyTeams", "kaiserFantasyScores",
+  "kaiserFantasyTrades", "kaiserFantasyDraftState", "kaiserFantasyDraftSettings",
+  "kaiserFantasySchedule"
+];
+const STATE_KEY_SET = new Set(STATE_KEYS);
 const cache = new Map();
 const inFlight = new Map();
+let resolvedBranch = "";
+let resolvedBranchAt = 0;
+let resolvedBranchPromise = null;
 
 function send(res, status, payload, extraHeaders = {}) {
   res.writeHead(status, {
@@ -49,101 +62,326 @@ function send(res, status, payload, extraHeaders = {}) {
 }
 
 function validConfig() {
-  const parts = REPOSITORY.split("/");
-  return Boolean(TOKEN) && parts.length === 2 && parts.every(part => /^[A-Za-z0-9_.-]+$/.test(part));
+  return Boolean(TOKEN) && REPOSITORY_PARTS.length === 2 && REPOSITORY_PARTS.every(part => /^[A-Za-z0-9_.-]+$/.test(part));
 }
 
 function encodedRepoPath(value) {
   return String(value).split("/").map(encodeURIComponent).join("/");
 }
+function repoApiPath(suffix = "") {
+  return `https://api.github.com/repos/${encodeURIComponent(REPOSITORY_PARTS[0])}/${encodeURIComponent(REPOSITORY_PARTS[1])}${suffix}`;
+}
+function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+function isTransientStatus(status, headers) {
+  return [408, 429, 500, 502, 503, 504].includes(Number(status))
+    || (Number(status) === 403 && (headers?.get?.("retry-after") || headers?.get?.("x-ratelimit-remaining") === "0"));
+}
+function retryDelay(response, attempt) {
+  const retryAfter = Number(response?.headers?.get?.("retry-after") || 0);
+  return retryAfter > 0 ? Math.min(10000, retryAfter * 1000) : Math.min(5000, 250 * (2 ** Math.max(0, attempt - 1)));
+}
 
-async function githubJsonFile(repositoryPath) {
+async function githubApiJson(url, label, options = {}) {
+  let lastError = null;
+  const maxAttempts = options.maxAttempts || API_MAX_ATTEMPTS;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let response;
+    try {
+      response = await fetch(url, {
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${TOKEN}`,
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": "Kaiser-Motorsports-Results-Archive"
+        },
+        signal: AbortSignal.timeout(options.timeoutMs || RESPONSE_TIMEOUT_MS)
+      });
+    } catch (error) {
+      lastError = error;
+      if (attempt < maxAttempts) { await delay(Math.min(5000, 250 * (2 ** (attempt - 1)))); continue; }
+      const wrapped = new Error(`Could not reach GitHub while reading ${label}: ${error.message || "network error"}`);
+      wrapped.status = 502;
+      throw wrapped;
+    }
+
+    const body = await response.text().catch(() => "");
+    if (!response.ok) {
+      let detail = "";
+      try { detail = JSON.parse(body)?.message || ""; } catch { detail = body.slice(0, 220); }
+      if (isTransientStatus(response.status, response.headers) && attempt < maxAttempts) {
+        await delay(retryDelay(response, attempt));
+        continue;
+      }
+      let message = `GitHub returned HTTP ${response.status} while reading ${label}.`;
+      if (detail) message += ` ${detail}`;
+      if (response.status === 401) message += " Check that GITHUB_TOKEN is valid and has not expired.";
+      if (response.status === 403) message += ` The token needs Contents: Read access to ${REPOSITORY}.`;
+      if (response.status === 404) message += ` Check the repository, branch and file path in ${REPOSITORY}.`;
+      const error = new Error(message);
+      error.status = response.status === 404 ? 404 : response.status >= 500 ? 502 : response.status;
+      throw error;
+    }
+    try { return body ? JSON.parse(body) : {}; }
+    catch (error) {
+      const wrapped = new Error(`GitHub returned invalid JSON while reading ${label}: ${error.message}`);
+      wrapped.status = 502;
+      throw wrapped;
+    }
+  }
+  const wrapped = new Error(`Could not reach GitHub while reading ${label}: ${lastError?.message || "network error"}`);
+  wrapped.status = 502;
+  throw wrapped;
+}
+
+async function resolveBranch(force = false) {
+  if (BRANCH_OVERRIDE) return BRANCH_OVERRIDE;
+  if (!force && resolvedBranch && Date.now() - resolvedBranchAt < 5 * 60 * 1000) return resolvedBranch;
+  if (!force && resolvedBranchPromise) return resolvedBranchPromise;
+  const task = (async () => {
+    const repository = await githubApiJson(repoApiPath(""), "LeagueSave repository settings");
+    const branch = String(repository.default_branch || "main").trim() || "main";
+    resolvedBranch = branch;
+    resolvedBranchAt = Date.now();
+    return branch;
+  })();
+  resolvedBranchPromise = task;
+  try { return await task; }
+  finally { if (resolvedBranchPromise === task) resolvedBranchPromise = null; }
+}
+
+function parseStoredJson(storedBytes, repositoryPath) {
+  try {
+    let bytes = Buffer.from(storedBytes);
+    if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      bytes = zlib.gunzipSync(bytes, { maxOutputLength: MAX_JSON_BYTES });
+    }
+    const data = JSON.parse(bytes.toString("utf8"));
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Expected a JSON object.");
+    return data;
+  } catch (decodeError) {
+    const error = new Error(`GitHub returned an unreadable JSON file at ${repositoryPath}: ${decodeError.message || "invalid JSON"}`);
+    error.status = 502;
+    throw error;
+  }
+}
+
+async function githubJsonFile(repositoryPath, options = {}) {
   if (!validConfig()) {
     const error = new Error("The archive server is missing its GitHub connection settings. Set GITHUB_TOKEN and GITHUB_REPOSITORY on the hosting service.");
     error.status = 503;
     throw error;
   }
-  const cacheKey = `${REPOSITORY}|${BRANCH}|${repositoryPath}`;
+  const branch = options.branch || await resolveBranch(options.forceBranch);
+  const cacheKey = `${REPOSITORY}|${branch}|${repositoryPath}`;
+  const force = options.force === true;
   const cached = cache.get(cacheKey);
-  if (cached && Date.now() - cached.loadedAt < CACHE_TTL_MS) return cached.data;
-  if (inFlight.has(cacheKey)) return inFlight.get(cacheKey);
+  if (force) cache.delete(cacheKey);
+  if (!force && cached && Date.now() - cached.loadedAt < CACHE_TTL_MS) return cached.data;
+  if (!force && inFlight.has(cacheKey)) return inFlight.get(cacheKey);
 
+  const requestKey = force ? `${cacheKey}|force|${Date.now()}|${Math.random()}` : cacheKey;
   const promise = (async () => {
-    const url = `https://api.github.com/repos/${REPOSITORY}/contents/${encodedRepoPath(repositoryPath)}?ref=${encodeURIComponent(BRANCH)}`;
-    let response;
-    try {
-      response = await fetch(url, {
-        headers: {
-          Accept: "application/vnd.github.raw+json",
-          Authorization: `Bearer ${TOKEN}`,
-          "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "Kaiser-Motorsports-Results-Archive"
-        },
-        signal: AbortSignal.timeout(RESPONSE_TIMEOUT_MS)
-      });
-    } catch (error) {
-      const wrapped = new Error(`Could not reach GitHub while reading ${repositoryPath}: ${error.message || "network error"}`);
-      wrapped.status = 502;
-      throw wrapped;
-    }
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      let message = `GitHub returned HTTP ${response.status} while reading ${repositoryPath}.`;
-      try {
-        const parsed = JSON.parse(detail);
-        if (parsed.message) message += ` ${parsed.message}`;
-      } catch {
-        if (detail) message += ` ${detail.slice(0, 220)}`;
-      }
-      if (response.status === 401) message += " Check that GITHUB_TOKEN is valid and has not expired.";
-      if (response.status === 403) message += " The token needs Contents: Read access to the LeagueSave repository.";
-      if (response.status === 404) message += " Check the repository name, branch, and season file path.";
-      const error = new Error(message);
-      error.status = response.status === 404 ? 404 : response.status >= 500 ? 502 : response.status;
-      throw error;
-    }
-    // LeagueSave now stores season snapshots as gzip-compressed JSON files
-    // (YYYY.json.gz). Request raw bytes and inspect the gzip signature instead
-    // of trusting the filename or Content-Type; this also keeps plain JSON files
-    // and GitHub's occasional base64 Contents API envelope readable.
-    const rawBytes = Buffer.from(await response.arrayBuffer());
-    let storedBytes = rawBytes;
-    let data;
-    try {
-      if (storedBytes.length >= 2 && storedBytes[0] === 0x1f && storedBytes[1] === 0x8b) {
-        storedBytes = zlib.gunzipSync(storedBytes, { maxOutputLength: 64 * 1024 * 1024 });
-      }
-      let text = storedBytes.toString("utf8");
-      data = JSON.parse(text);
-
-      // Be tolerant if GitHub supplies its normal Contents API JSON envelope
-      // instead of raw file bytes for a compressed or plain repository file.
-      if (data && data.type === "file" && typeof data.content === "string") {
-        if (data.encoding === "base64") storedBytes = Buffer.from(data.content.replace(/\s/g, ""), "base64");
-        else if (data.encoding === "utf-8") storedBytes = Buffer.from(data.content, "utf8");
-        else throw new Error(`Unsupported GitHub file encoding: ${data.encoding || "missing"}`);
-        if (storedBytes.length >= 2 && storedBytes[0] === 0x1f && storedBytes[1] === 0x8b) {
-          storedBytes = zlib.gunzipSync(storedBytes, { maxOutputLength: 64 * 1024 * 1024 });
-        }
-        data = JSON.parse(storedBytes.toString("utf8"));
-      }
-      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Expected a JSON object.");
-    } catch (decodeError) {
-      const error = new Error(`GitHub returned an unreadable season JSON file at ${repositoryPath}: ${decodeError.message || "invalid JSON"}`);
+    const contentsUrl = `${repoApiPath(`/contents/${encodedRepoPath(repositoryPath)}`)}?ref=${encodeURIComponent(branch)}`;
+    const file = await githubApiJson(contentsUrl, repositoryPath);
+    if (!file || file.type !== "file") {
+      const receivedType = Array.isArray(file) ? "directory listing" : (file?.type || typeof file);
+      const error = new Error(`GitHub did not return a file for ${repositoryPath} (received ${receivedType}).`);
       error.status = 502;
       throw error;
     }
+
+    // Match the main site: small files arrive inline as base64/UTF-8; if GitHub
+    // omits inline content for a larger file, fetch the immutable blob by SHA.
+    let storedBytes = null;
+    if (file.encoding === "base64" && typeof file.content === "string") {
+      storedBytes = Buffer.from(file.content.replace(/\s/g, ""), "base64");
+    } else if (file.encoding === "utf-8" && typeof file.content === "string") {
+      storedBytes = Buffer.from(file.content, "utf8");
+    } else if (file.sha) {
+      const blob = await githubApiJson(repoApiPath(`/git/blobs/${encodeURIComponent(file.sha)}`), `${repositoryPath} Git blob`);
+      if (blob?.encoding === "base64" && typeof blob.content === "string") storedBytes = Buffer.from(blob.content.replace(/\s/g, ""), "base64");
+      else if (blob?.encoding === "utf-8" && typeof blob.content === "string") storedBytes = Buffer.from(blob.content, "utf8");
+      else {
+        const error = new Error(`GitHub returned an unsupported blob format for ${repositoryPath} (encoding: ${blob?.encoding || "missing"}).`);
+        error.status = 502;
+        throw error;
+      }
+    } else {
+      const error = new Error(`GitHub returned no inline content or blob SHA for ${repositoryPath}.`);
+      error.status = 502;
+      throw error;
+    }
+
+    const data = parseStoredJson(storedBytes, repositoryPath);
     cache.set(cacheKey, { data, loadedAt: Date.now() });
     return data;
   })();
-  inFlight.set(cacheKey, promise);
+  inFlight.set(requestKey, promise);
   try { return await promise; }
-  finally { inFlight.delete(cacheKey); }
+  finally { inFlight.delete(requestKey); }
+}
+
+async function optionalGithubJsonFile(repositoryPath, options = {}) {
+  try { return await githubJsonFile(repositoryPath, options); }
+  catch (error) { if (Number(error.status) === 404) return null; throw error; }
 }
 
 function validYear(value) {
   const year = Number(value);
   return Number.isInteger(year) && year >= 2010 && year <= 2099;
+}
+function timestampMs(value) {
+  if (typeof value === "string") return Date.parse(value) || 0;
+  const number = Number(value || 0);
+  return Number.isFinite(number) && number > 0 ? number : 0;
+}
+function maxKeyTimestamp(keyUpdatedAt) {
+  return Math.max(0, ...Object.values(keyUpdatedAt || {}).map(value => Number(value) || 0));
+}
+function emptyState() {
+  return {
+    kaiserFantasyAthletes: [], kaiserFantasyTeams: [], kaiserFantasyScores: [],
+    kaiserFantasyTrades: [], kaiserFantasyDraftState: { picks: [] },
+    kaiserFantasyDraftSettings: {}, kaiserFantasySchedule: []
+  };
+}
+function onlyKnownState(input) {
+  const out = {};
+  if (!input || typeof input !== "object" || Array.isArray(input)) return out;
+  for (const key of STATE_KEYS) if (Object.prototype.hasOwnProperty.call(input, key)) out[key] = input[key];
+  return out;
+}
+function normalizeSeasonDatabase(input, year, activeYear) {
+  const keyUpdatedAt = input?.keyUpdatedAt && typeof input.keyUpdatedAt === "object" && !Array.isArray(input.keyUpdatedAt) ? { ...input.keyUpdatedAt } : {};
+  const savedAt = timestampMs(input?.savedAt) || maxKeyTimestamp(keyUpdatedAt);
+  let incomingState = input?.state;
+  // Compatibility with the oldest single-file saves where collections were at
+  // the document root instead of nested under `state`.
+  if (!incomingState || typeof incomingState !== "object" || Array.isArray(incomingState)) incomingState = input;
+  return {
+    version: 1,
+    seasonYear: Number(year),
+    archived: Number(year) < Number(activeYear) || !!input?.archived,
+    archivedAt: input?.archivedAt || "",
+    state: { ...emptyState(), ...onlyKnownState(incomingState) },
+    keyUpdatedAt,
+    savedAt
+  };
+}
+function seasonOverlayPath(year, kind) {
+  return `${SEASON_DIRECTORY}/${Number(year)}-${kind}-overrides.json.gz`;
+}
+function seasonEntityId(key, value) {
+  if (key !== "kaiserFantasyTeams") return String(value?.id ?? "");
+  const raw = String(value?.key ?? value?.id ?? "");
+  return raw || String(value?.name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+function scoreOverlayRecordKey(record, index = 0) {
+  const id = String(record?.id || "").trim();
+  if (id) return `id:${id}`;
+  const parts = [record?.resultGroupId, record?.riderId || record?.riderName || record?.athleteName,
+    record?.series, record?.division || record?.riderClass, record?.scoringPhase, record?.event, record?.round, record?.place];
+  const identity = parts.map(value => String(value ?? "").trim()).join("|");
+  return `legacy:${identity || `row-${index}`}`;
+}
+function applySeasonOverlay(database, overlay, kind, baseSavedAt) {
+  if (!overlay || Number(overlay.baseSavedAt || 0) !== Number(baseSavedAt || 0)) return database;
+  const keyUpdatedAt = overlay.keyUpdatedAt && typeof overlay.keyUpdatedAt === "object" ? overlay.keyUpdatedAt : {};
+
+  for (const [key, value] of Object.entries(overlay.state || {})) {
+    if (!STATE_KEY_SET.has(key)) continue;
+    const overlayStamp = Number(keyUpdatedAt[key] || 0);
+    if (overlayStamp > Number(database.keyUpdatedAt?.[key] || 0)) {
+      database.state[key] = value;
+      database.keyUpdatedAt[key] = overlayStamp;
+      database.savedAt = Math.max(Number(database.savedAt || 0), overlayStamp, Number(overlay.savedAt || 0));
+    }
+  }
+
+  if (kind === "state") {
+    const entityPatches = [
+      ...(Array.isArray(overlay.entityDeletes) ? overlay.entityDeletes.map(item => ({ ...item, deleted: true })) : []),
+      ...Object.values(overlay.entityUpserts || {}).map(item => ({ ...item, deleted: false }))
+    ];
+    const eligibleCollections = new Set(["kaiserFantasyAthletes", "kaiserFantasyTeams"].filter(key => Number(keyUpdatedAt[key] || 0) > Number(database.keyUpdatedAt?.[key] || 0)));
+    for (const patch of entityPatches) {
+      const key = patch?.key;
+      const entityId = String(patch?.id ?? "");
+      if (!["kaiserFantasyAthletes", "kaiserFantasyTeams"].includes(key) || !entityId) continue;
+      const rows = Array.isArray(database.state[key]) ? database.state[key] : [];
+      const index = rows.findIndex(item => seasonEntityId(key, item) === entityId);
+      if (patch.deleted) {
+        if (index >= 0) rows.splice(index, 1);
+      } else if (patch.value && typeof patch.value === "object" && !Array.isArray(patch.value)) {
+        if (index >= 0) rows[index] = patch.value;
+        else rows.push(patch.value);
+      }
+      database.state[key] = rows;
+    }
+    for (const key of eligibleCollections) {
+      database.keyUpdatedAt[key] = Number(keyUpdatedAt[key] || 0);
+      database.savedAt = Math.max(Number(database.savedAt || 0), Number(keyUpdatedAt[key] || 0), Number(overlay.savedAt || 0));
+    }
+  }
+
+  if (kind === "scores" && Number(keyUpdatedAt.kaiserFantasyScores || 0) > Number(database.keyUpdatedAt?.kaiserFantasyScores || 0)) {
+    const records = Array.isArray(database.state.kaiserFantasyScores) ? database.state.kaiserFantasyScores : [];
+    const byKey = new Map(records.map((record, index) => [scoreOverlayRecordKey(record, index), record]));
+    for (const key of overlay.scoreDeletes || []) byKey.delete(String(key));
+    for (const [key, record] of Object.entries(overlay.scoreUpserts || {})) byKey.set(key, record);
+    database.state.kaiserFantasyScores = [...byKey.values()];
+    database.keyUpdatedAt.kaiserFantasyScores = Number(keyUpdatedAt.kaiserFantasyScores || 0);
+    database.savedAt = Math.max(Number(database.savedAt || 0), database.keyUpdatedAt.kaiserFantasyScores, Number(overlay.savedAt || 0));
+  }
+  return database;
+}
+
+async function loadSeasonDatabase(year, activeYear, options = {}) {
+  const target = Number(year);
+  const force = options.force === true;
+  const paths = [`${SEASON_DIRECTORY}/${target}.json.gz`, `${SEASON_DIRECTORY}/${target}.json`];
+  let base = null;
+  let usedPath = "";
+  for (const repositoryPath of paths) {
+    try {
+      base = await githubJsonFile(repositoryPath, { force });
+      usedPath = repositoryPath;
+      break;
+    } catch (error) {
+      if (Number(error.status) !== 404) throw error;
+    }
+  }
+  if (!base && target === Number(activeYear)) {
+    base = await optionalGithubJsonFile(LEGACY_DATA_PATH, { force });
+    if (base) usedPath = LEGACY_DATA_PATH;
+  }
+  if (!base) {
+    const error = new Error(`No saved season file was found for ${target}. Checked ${paths.join(" and ")}${target === Number(activeYear) ? ` and ${LEGACY_DATA_PATH}` : ""}.`);
+    error.status = 404;
+    throw error;
+  }
+
+  const database = normalizeSeasonDatabase(base, target, activeYear);
+  const baseSavedAt = Number(database.savedAt || 0);
+
+  // New LeagueSave saves write compact state and score overrides separately.
+  // Apply them only to the exact base snapshot they were created against; this
+  // mirrors the main site's applySeasonOverlays() contract.
+  const [stateOverlay, scoresOverlay] = await Promise.all([
+    optionalGithubJsonFile(seasonOverlayPath(target, "state"), { force }),
+    optionalGithubJsonFile(seasonOverlayPath(target, "scores"), { force })
+  ]);
+  applySeasonOverlay(database, stateOverlay, "state", baseSavedAt);
+  applySeasonOverlay(database, scoresOverlay, "scores", baseSavedAt);
+
+  // Kept for diagnostics and support tooling; do not expose credentials or
+  // write metadata to browser clients.
+  database.sourcePath = usedPath;
+  database.overlaysApplied = {
+    state: Boolean(stateOverlay && Number(stateOverlay.baseSavedAt || 0) === baseSavedAt),
+    scores: Boolean(scoresOverlay && Number(scoresOverlay.baseSavedAt || 0) === baseSavedAt)
+  };
+  return database;
 }
 
 function contentType(filePath) {
@@ -187,13 +425,19 @@ function serveStatic(req, res, pathname) {
 async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: "This archive is read-only." }, { Allow: "GET, HEAD" });
+  const forceRefresh = url.searchParams.get("refresh") === "1";
 
   if (url.pathname === "/api/archive/health") {
-    return send(res, 200, { ok: true, configured: validConfig(), repository: REPOSITORY, branch: BRANCH, cacheTtlSeconds: Math.round(CACHE_TTL_MS / 1000) });
+    let branch = BRANCH_OVERRIDE || "not resolved";
+    if (validConfig()) {
+      try { branch = await resolveBranch(forceRefresh); }
+      catch (error) { return send(res, Number(error.status || 502), { ok: false, configured: true, repository: REPOSITORY, branch, error: error.message }); }
+    }
+    return send(res, 200, { ok: true, configured: validConfig(), repository: REPOSITORY, branch, cacheTtlSeconds: Math.round(CACHE_TTL_MS / 1000), supportsSplitSaveOverlays: true });
   }
 
   if (url.pathname === "/api/archive/seasons") {
-    const index = await githubJsonFile(SEASON_INDEX_PATH);
+    const index = await githubJsonFile(SEASON_INDEX_PATH, { force: forceRefresh, forceBranch: forceRefresh });
     return send(res, 200, {
       activeYear: Number(index.activeYear || 2027),
       seasons: index.seasons && typeof index.seasons === "object" ? index.seasons : {}
@@ -203,25 +447,9 @@ async function handle(req, res) {
   if (url.pathname === "/api/archive/season") {
     const year = Number(url.searchParams.get("year"));
     if (!validYear(year)) return send(res, 400, { error: "A season year from 2010 through 2099 is required." });
-    let database;
-    const compressedPath = `${SEASON_DIRECTORY}/${year}.json.gz`;
-    const legacyPath = `${SEASON_DIRECTORY}/${year}.json`;
-    try {
-      // New LeagueSave format: gzip-compressed JSON. Prefer this file whenever
-      // it exists so the archive follows the same source the league now writes.
-      database = await githubJsonFile(compressedPath);
-    } catch (error) {
-      if (Number(error.status) !== 404) throw error;
-      // Backward compatibility for seasons that have not yet been migrated.
-      try {
-        database = await githubJsonFile(legacyPath);
-      } catch (legacyError) {
-        if (Number(legacyError.status) !== 404) throw legacyError;
-        const missing = new Error(`No saved season file was found for ${year}. Checked ${compressedPath} and ${legacyPath}.`);
-        missing.status = 404;
-        throw missing;
-      }
-    }
+    const index = await githubJsonFile(SEASON_INDEX_PATH, { force: forceRefresh, forceBranch: forceRefresh });
+    const activeYear = Number(index.activeYear || 2027);
+    const database = await loadSeasonDatabase(year, activeYear, { force: forceRefresh });
     return send(res, 200, database);
   }
 
@@ -237,7 +465,8 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
+  const branchMessage = BRANCH_OVERRIDE || "repository default branch";
   console.log(`Kaiser Motorsports Results Archive listening on ${HOST}:${PORT}`);
-  console.log(`GitHub source: ${REPOSITORY} (${BRANCH})`);
+  console.log(`GitHub source: ${REPOSITORY} (${branchMessage})`);
   if (!TOKEN) console.warn("GITHUB_TOKEN is not configured. The website will load, but GitHub data requests will return an error until it is set.");
 });

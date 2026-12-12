@@ -13,7 +13,8 @@ const state = {
   activeView: "races",
   profileRequest: 0,
   entityHistory: null,
-  entityHistoryPromise: null
+  entityHistoryPromise: null,
+  forceReloadAll: false
 };
 
 const $ = id => document.getElementById(id);
@@ -54,7 +55,7 @@ const MANUFACTURER_PURPLE="#8E67F2";
 const RACE_TEAM_BRANDS={
  "Renault":{"color":"#F6D500","accent":"#F6D500","number":"#F6D500","image":"assets/logos/race-teams/renault-f1-team-2019.svg","fit":"wide"},
  "Kick Sauber":{"color":"#39FF14","accent":"#39FF14","number":"#39FF14","ink":"#0B0D0D","image":"assets/logos/race-teams/kick-sauber.svg","fit":"square"},
- "AlphaTauri":{"color":"#737B84","accent":"#737B84","number":"#737B84","image":"assets/logos/race-teams/alphatauri.svg","fit":"square"},
+ "AlphaTauri":{"color":"#737B84","accent":"#737B84","number":"#737B84","image":"assets/logos/race-teams/scuderia-alphatauri-user.svg","fit":"square"},
  "Alfa Romeo":{"color":"#8A1538","accent":"#8A1538","number":"#8A1538","image":"assets/logos/race-teams/alfa-romeo.svg","fit":"wide"},
  "Racing Point":{"color":"#E5007D","accent":"#E5007D","number":"#E5007D","image":"assets/logos/race-teams/bwt-racing-point-user.webp","fit":"wide"},
  "Alpine":{"color":"#F08ACB","accent":"#F08ACB","number":"#F08ACB","image":"assets/logos/alpine-bwt-2025.webp","fit":"wide"},
@@ -147,10 +148,12 @@ function seasonYears() {
 async function loadSeason(year, force = false) {
   const target = Number(year);
   if (!Number.isInteger(target) || target < 2010 || target > 2099) throw new Error("Choose a valid season year.");
-  if (!force && state.seasons.has(target)) return state.seasons.get(target);
-  if (!force && state.seasonPromises.has(target)) return state.seasonPromises.get(target);
+  const forceRemote = force || state.forceReloadAll;
+  if (!forceRemote && state.seasons.has(target)) return state.seasons.get(target);
+  if (!forceRemote && state.seasonPromises.has(target)) return state.seasonPromises.get(target);
   const promise = (async () => {
-    const database = await apiJson(`/season?year=${encodeURIComponent(target)}`);
+    const refreshQuery = forceRemote ? "&refresh=1" : "";
+    const database = await apiJson(`/season?year=${encodeURIComponent(target)}${refreshQuery}`);
     const normalized = normalizeDatabase(database, target);
     state.seasons.set(target, normalized);
     return normalized;
@@ -596,7 +599,7 @@ function historicalSelectedBrandHTML(record) {
 }
 
 function athleteProfileBrandBanner(athlete) {
-  const isTeamSeries = ["F1", "MOTOGP"].includes(clean(athlete?.primarySeries || athlete?.class).toUpperCase());
+  const isTeamSeries = isTeamColorSeries({ series: athlete?.primarySeries, division: athlete?.class, class: athlete?.class });
   const teamName = clean(athlete?.raceTeam);
   let config, logoLabel;
   if (isTeamSeries && teamName) {
@@ -1291,8 +1294,11 @@ function historyEntityBannerHTML(group, kind, variant = "directory") {
   let baseLabel = isTeam ? group.dominantAssociation : group.label;
   let config = {};
   let kicker = isTeam ? "RACE TEAM" : "MANUFACTURER";
-  if (isTeam && group.series.length && group.series.every(value => ["f1", "motogp"].includes(norm(value))) && raceTeamBrand(group.label)) {
-    config = raceTeamBrand(group.label) || {};
+  const knownRaceTeam = isTeam ? raceTeamBrand(group.label) : null;
+  if (knownRaceTeam) {
+    // Team History is specifically a race-team directory. Use its configured
+    // race-team artwork regardless of the historical series label spelling.
+    config = knownRaceTeam;
   } else {
     const manufacturer = isTeam ? (baseLabel || group.label) : group.label;
     const brand = BRAND[brandKey(manufacturer)] || {};
@@ -1500,19 +1506,22 @@ function bindEvents() {
   bindEntityHistoryPage("teams");
   bindEntityHistoryPage("manufacturers");
   $("refreshArchive").addEventListener("click", async () => {
+    state.forceReloadAll = true;
     try {
-      state.index = await apiJson("/seasons");
+      state.index = await apiJson("/seasons?refresh=1");
       state.activeYear = Number(state.index.activeYear || state.activeYear);
       state.seasons.clear();
+      state.seasonPromises.clear();
       state.entityHistory = null;
       state.entityHistoryPromise = null;
       const options = seasonYears().map(year => ({ value: String(year), label: `${year}${year === state.activeYear ? " · Current" : ""}` }));
       fillSelect($("raceSeason"), options, "", String(state.selectedYear || state.activeYear));
       fillSelect($("athleteSeason"), options, "", String(state.selectedYear || state.activeYear));
       await changeRaceSeason(state.selectedYear || state.activeYear, true);
-      setStatus("Connected · refreshed from LeagueSave", "connected");
+      setStatus("Connected · refreshed from the latest LeagueSave base and overrides", "connected");
       if (state.activeView === "teams" || state.activeView === "manufacturers") await switchView(state.activeView);
     } catch (error) { setStatus(error.message, "error"); }
+    finally { state.forceReloadAll = false; }
   });
   document.querySelectorAll("[data-view-link]").forEach(link => link.addEventListener("click", event => {
     event.preventDefault();

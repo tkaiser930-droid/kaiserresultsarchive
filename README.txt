@@ -14,7 +14,9 @@ WHAT IT DOES
 - Includes separate Team History and Manufacturer History pages. Both use the original site's branded banner-card directory interface, series/season filters, search, selected-entity banner and athlete history table.
 - Team and manufacturer history are reconstructed from the associations saved on each season's recorded result entries, rather than assuming the athlete's latest association applied to earlier seasons.
 - Lets users open a historical session from an athlete profile and see the full classification with that athlete highlighted.
-- Reads league-data/season-index.json and the individual league-data/seasons/YYYY.json.gz files from GitHub. Gzip-compressed season snapshots are decompressed on the archive server; older plain YYYY.json files remain supported as a fallback. It does not copy, alter or write to LeagueSave.
+- Reads league-data/season-index.json and the individual league-data/seasons/YYYY.json.gz files from GitHub. Gzip-compressed season snapshots are decompressed on the archive server; older plain YYYY.json files and the former league-data/league-data.json active-season source remain supported as fallbacks.
+- Matches the main site split-save format: it reads YYYY-state-overrides.json.gz and YYYY-scores-overrides.json.gz, applies changes only when baseSavedAt matches the season snapshot, merges athlete/team upserts and deletes, and applies score upserts and deletes. This is required for the archive to show the same current data as the main site.
+- Resolves the repository default branch automatically when GITHUB_BRANCH is blank. The Refresh data control bypasses both browser and server file caches and re-reads the index, base seasons and overlays from GitHub. The archive remains read-only; it never writes to LeagueSave.
 
 GITHUB CONNECTION
 -----------------
@@ -24,12 +26,15 @@ Required environment variables:
 
   GITHUB_TOKEN       A GitHub token with Contents: Read access to tkaiser930-droid/LeagueSave
   GITHUB_REPOSITORY  tkaiser930-droid/LeagueSave
-  GITHUB_BRANCH      main
+  GITHUB_BRANCH      Optional; leave blank to use the repository default branch
+  GITHUB_DATA_PATH   league-data/league-data.json (legacy active-season fallback)
+  GITHUB_SEASON_DIRECTORY  league-data/seasons
+  GITHUB_SEASON_INDEX_PATH league-data/season-index.json
   PORT               Set automatically by most hosts; defaults to 10000
 
-The repository and branch variables already have the values shown above as defaults. Only GITHUB_TOKEN is required for a standard deployment. A fine-grained token scoped to the LeagueSave repository with read-only Contents access is sufficient. Metadata read access may also be required by GitHub when creating the token.
+The repository and data paths already have the values shown above as defaults. Only GITHUB_TOKEN is required for a standard deployment. Leave GITHUB_BRANCH blank unless you intentionally want to pin a branch. A fine-grained token scoped to the LeagueSave repository with read-only Contents access is sufficient. Metadata read access may also be required by GitHub when creating the token.
 
-The archive caches each GitHub file in the server process for 30 seconds by default. Use the Refresh data control in the page to clear the browser's loaded season data and fetch it again. The server cache naturally expires after its configured interval.
+The archive caches each GitHub file in the server process for 30 seconds by default. The Refresh data control forces a fresh read of the season index, selected season base file and both override files, and also reloads all season data needed by Team History and Manufacturer History.
 
 RUN LOCALLY
 -----------
@@ -44,7 +49,7 @@ DEPLOY AS A SEPARATE RENDER WEBSITE
 1. Put the contents of this folder in a separate GitHub repository, for example Kaiser-Motorsports-Results-Archive. Keep the folder's index.html, server.js, archive.js, styles.css, archive.css, assets/, package.json, render.yaml and Dockerfile together at the repository root.
 2. In Render, create a new Web Service connected to that archive repository. The included render.yaml defines the Node service and health check.
 3. Add the GITHUB_TOKEN environment variable in Render. Use a token that can read the existing tkaiser930-droid/LeagueSave repository. Do not paste the token into archive.js, index.html, or any other browser file.
-4. Confirm GITHUB_REPOSITORY is tkaiser930-droid/LeagueSave and GITHUB_BRANCH is main.
+4. Confirm GITHUB_REPOSITORY is tkaiser930-droid/LeagueSave. Leave GITHUB_BRANCH blank to follow the repository default branch, or set it explicitly if required.
 5. Deploy the new service. Its home page is the independent archive website; its data is read from the same LeagueSave repository used by the league app.
 
 The archive is intentionally read-only. It has no scoring, roster, commissioner, save or write endpoints. It does not require a separate data repository and does not change the existing LeagueSave service.
@@ -54,7 +59,7 @@ TROUBLESHOOTING
 - A 503 or "missing GitHub connection settings" means GITHUB_TOKEN is not set on the archive hosting service.
 - A GitHub 401 means the token is invalid or expired.
 - A GitHub 403 means the token does not have Contents: Read permission for LeagueSave.
-- A GitHub 404 means the repository, branch or season file path was not found. The configured paths are league-data/season-index.json and league-data/seasons/YYYY.json.gz. The archive falls back to the legacy league-data/seasons/YYYY.json path when a compressed season file is not present.
+- A GitHub 404 means the repository, branch or season file path was not found. The configured paths are league-data/season-index.json, league-data/seasons/YYYY.json.gz, and the optional YYYY-state-overrides.json.gz / YYYY-scores-overrides.json.gz files. Missing override files are normal for seasons that have no split updates. The archive falls back to the legacy league-data/seasons/YYYY.json file, and for the active season only, league-data/league-data.json.
 - The page defaults to the newest season with recorded scores. If the current season has no scores yet, it automatically opens the most recent prior season that does.
 
 Triumph logo
