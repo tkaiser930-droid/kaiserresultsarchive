@@ -143,6 +143,12 @@ const legacyActive2027 = {
 };
 
 async function integrationCheck() {
+  const renderConfig = fs.readFileSync(path.join(root, "render.yaml"), "utf8");
+  assert.match(renderConfig, /key: GITHUB_BRANCH\s+value: ["']{2}/, "the archive Render service follows the LeagueSave default branch like the main site");
+  assert.match(renderConfig, /key: GITHUB_REPOSITORY\s+value: tkaiser930-droid\/LeagueSave/);
+  assert.match(renderConfig, /key: GITHUB_SEASON_DIRECTORY\s+value: league-data\/seasons/);
+  assert.match(renderConfig, /key: GITHUB_SEASON_INDEX_PATH\s+value: league-data\/season-index\.json/);
+
   const port = 19000 + (process.pid % 1000);
   const fixtures = {
     "league-data/season-index.json": plain({ activeYear: 2027, seasons: {
@@ -166,11 +172,16 @@ async function integrationCheck() {
     global.fetch = async input => {
       const url = new URL(input);
       if (url.pathname === '/repos/tkaiser930-droid/LeagueSave') {
-        return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200, headers: { 'Content-Type': 'application/vnd.github+json' } });
+        return new Response(JSON.stringify({ default_branch: 'release' }), { status: 200, headers: { 'Content-Type': 'application/vnd.github+json' } });
       }
       if (url.pathname === '/repos/tkaiser930-droid/LeagueSave/git/ref/heads/missing-branch') {
         return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404, headers: { 'Content-Type': 'application/vnd.github+json' } });
       }
+      if (url.pathname === '/repos/tkaiser930-droid/LeagueSave/git/ref/heads/release') {
+        return new Response(JSON.stringify({ ref: 'refs/heads/release' }), { status: 200, headers: { 'Content-Type': 'application/vnd.github+json' } });
+      }
+      // A valid but stale main branch must not override the repository's
+      // declared default branch when the configured override is missing.
       if (url.pathname === '/repos/tkaiser930-droid/LeagueSave/git/ref/heads/main') {
         return new Response(JSON.stringify({ ref: 'refs/heads/main' }), { status: 200, headers: { 'Content-Type': 'application/vnd.github+json' } });
       }
@@ -215,7 +226,7 @@ async function integrationCheck() {
     assert.equal(health.ok, true);
     assert.equal(health.configured, true);
     assert.equal(health.repository, "tkaiser930-droid/LeagueSave");
-    assert.equal(health.branch, "main", "the archive falls back to the repository default when a stale GITHUB_BRANCH override is configured");
+    assert.equal(health.branch, "release", "the archive falls back to the repository default even when a stale main branch still exists");
     assert.equal(health.configuredBranchOverride, "missing-branch");
     assert.equal(health.supportsSplitSaveOverlays, true);
     assert.equal(health.diagnosticsPath, "/api/archive/diagnostics?year=2020");
