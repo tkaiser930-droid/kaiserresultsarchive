@@ -59,3 +59,12 @@ TROUBLESHOOTING
 
 Triumph logo
 The Triumph manufacturer logo: the original black Triumph artwork is bundled locally at assets/logos/triumph-logo.png and is used with the original square sizing. This avoids relying on the original external CDN URL that returned 404. The artwork itself is not redrawn or recoloured.
+
+ALPINE LOGO ASSET
+-----------------
+The Alpine manufacturer and race-team logo mapping uses the exact supplied BWT Alpine Formula One Team WebP artwork at assets/logos/alpine-bwt-2025.webp. The source file is bundled unchanged; transparency and wide aspect ratio are preserved.
+
+BWT RACING POINT LOGO ASSET
+The Racing Point race-team mapping uses the exact user-supplied BWT Racing Point WebP at assets/logos/race-teams/bwt-racing-point-user.webp. The image is bundled byte-for-byte, retains its original wide aspect ratio, and is used only for the Racing Point race team; manufacturer mappings are unchanged.
+
+The Red Bull Racing race-team mapping uses the exact user-supplied 2026 SVG at assets/logos/race-teams/red-bull-racing-2026.svg. The asset is bundled byte-for-byte and displayed with a wide fit. The Red Bull manufacturer mapping remains unchanged.

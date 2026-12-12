@@ -48,25 +48,25 @@ Cadillac:{color:"#C7A96B",logo:"cadillac",image:"https://cdn.simpleicons.org/cad
 Audi:{color:"#444444",logo:"audi",image:"https://cdn.simpleicons.org/audi/444444"},
 Haas:{color:"#FFFFFF",logo:"haas",image:"https://f1store4.formula1.com/content/ws/all/686828d2-e6e4-4e2f-9056-412cd5fffbaf__1179X1179.jpg",fit:"square"},
 Williams:{color:"#00AEEF",image:"assets/logos/williams-w.svg",fit:"square"},
-Alpine:{color:"#F08ACB",logo:"alpine",image:"assets/logos/alpine-pink-a.png",fit:"wide"}
+Alpine:{color:"#F08ACB",logo:"alpine",image:"assets/logos/alpine-bwt-2025.webp",fit:"wide"}
 };
 const MANUFACTURER_PURPLE="#8E67F2";
 const RACE_TEAM_BRANDS={
- "Renault":{"color":"#F6D500","accent":"#F6D500","number":"#F6D500","image":"assets/logos/race-teams/renault.svg","fit":"square"},
+ "Renault":{"color":"#F6D500","accent":"#F6D500","number":"#F6D500","image":"assets/logos/race-teams/renault-f1-team-2019.svg","fit":"wide"},
  "Kick Sauber":{"color":"#39FF14","accent":"#39FF14","number":"#39FF14","ink":"#0B0D0D","image":"assets/logos/race-teams/kick-sauber.svg","fit":"square"},
- "AlphaTauri":{"color":"#737B84","accent":"#737B84","number":"#737B84","image":"assets/logos/race-teams/alphatauri.svg","fit":"wide"},
+ "AlphaTauri":{"color":"#737B84","accent":"#737B84","number":"#737B84","image":"assets/logos/race-teams/alphatauri.svg","fit":"square"},
  "Alfa Romeo":{"color":"#8A1538","accent":"#8A1538","number":"#8A1538","image":"assets/logos/race-teams/alfa-romeo.svg","fit":"wide"},
- "Racing Point":{"color":"#E5007D","accent":"#E5007D","number":"#E5007D","image":"assets/logos/race-teams/bwt-racing-point.svg","fit":"wide"},
- "Alpine":{"color":"#F08ACB","accent":"#F08ACB","number":"#F08ACB","image":"assets/logos/alpine-pink-a.png","fit":"wide"},
+ "Racing Point":{"color":"#E5007D","accent":"#E5007D","number":"#E5007D","image":"assets/logos/race-teams/bwt-racing-point-user.webp","fit":"wide"},
+ "Alpine":{"color":"#F08ACB","accent":"#F08ACB","number":"#F08ACB","image":"assets/logos/alpine-bwt-2025.webp","fit":"wide"},
  "Aston Martin":{"color":"#004225","accent":"#004225","number":"#004225","image":"https://cdn.simpleicons.org/astonmartin/004225","fallbackImage":"assets/logos/race-teams/aston-martin.svg","fit":"square"},
  "Audi":{"color":"#444444","accent":"#444444","number":"#444444","image":"https://cdn.simpleicons.org/audi/444444","fallbackImage":"assets/logos/race-teams/audi.svg","fit":"square"},
- "Cadillac":{"color":"#C7A96B","accent":"#C7A96B","number":"#C7A96B","image":"https://cdn.simpleicons.org/cadillac/C7A96B","fallbackImage":"assets/logos/race-teams/cadillac.svg","fit":"square"},
+ "Cadillac":{"color":"#C7A96B","accent":"#C7A96B","number":"#C7A96B","image":"assets/logos/race-teams/cadillac-f1-team-2025.svg","fit":"wide"},
  "Ferrari":{"color":"#DC0000","accent":"#DC0000","number":"#DC0000","image":"https://cdn.simpleicons.org/ferrari/DC0000","fallbackImage":"assets/logos/race-teams/ferrari.svg","fit":"square"},
  "Haas":{"color":"#FFFFFF","accent":"#FFFFFF","number":"#FFFFFF","image":"https://f1store4.formula1.com/content/ws/all/686828d2-e6e4-4e2f-9056-412cd5fffbaf__1179X1179.jpg","fallbackImage":"assets/logos/race-teams/haas.svg","fit":"square"},
  "McLaren":{"color":"#D95B00","accent":"#D95B00","number":"#D95B00","image":"https://cdn.simpleicons.org/mclaren/D95B00","fallbackImage":"assets/logos/race-teams/mclaren.svg","fit":"square"},
- "Mercedes AMG Petronas":{"color":"#00A19B","accent":"#00A19B","number":"#00A19B","image":BRAND.Mercedes.image,"fallbackImage":"assets/logos/race-teams/mercedes-amg-petronas.svg","fit":BRAND.Mercedes.fit},
+ "Mercedes AMG Petronas":{"color":"#00A19B","accent":"#00A19B","number":"#00A19B","image":"assets/logos/race-teams/mercedes-amg-petronas-user.webp","fit":"square"},
  "Racing Bulls":{"color":"#65C7F7","accent":"#65C7F7","number":"#65C7F7","image":"https://cdn.simpleicons.org/redbull/001E62","fallbackImage":"assets/logos/race-teams/racing-bulls.svg","fit":"square"},
- "Red Bull Racing":{"color":"#001E62","accent":"#001E62","number":"#001E62","image":"https://cdn.simpleicons.org/redbull/001E62","fallbackImage":"assets/logos/race-teams/red-bull-racing.svg","fit":"square"},
+ "Red Bull Racing":{"color":"#001E62","accent":"#001E62","number":"#001E62","image":"assets/logos/race-teams/red-bull-racing-2026.svg","fit":"wide"},
  "Williams":{"color":"#00AEEF","accent":"#00AEEF","number":"#00AEEF","image":"assets/logos/williams-w.svg","fit":"square"},
  "Aprilia Racing":{"color":"#5D3A9B","accent":"#5D3A9B","number":"#5D3A9B","image":"https://poptuning.fr/8726-large_default/aprilia-lion-sticker-autocollant.jpg","fallbackImage":"assets/logos/race-teams/aprilia-racing.svg","fit":"square"},
  "BK8 Gresini Racing MotoGP":{"color":"#66BCE6","accent":"#173F78","number":"#77C9F1","image":"assets/logos/race-teams/bk8-gresini-racing-motogp-user.png","fit":"wide"},
