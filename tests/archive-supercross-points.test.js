@@ -13,7 +13,14 @@ client += `\nglobalThis.__supercrossTests = {
   buildSupercrossChampionshipTotals,
   isSupercrossRaceGroup,
   sortSupercrossResults,
-  raceResultTable
+  raceResultTable,
+  pointsForPlace,
+  pointsRaceKind,
+  isPointsRaceRecord,
+  isPointsRaceGroup,
+  buildRaceChampionshipTotals,
+  sortChampionshipResults,
+  pointsRacePointsForRecord
 };\n`;
 const context = vm.createContext({ console });
 vm.runInContext(client, context, { filename: "archive.js" });
@@ -143,4 +150,97 @@ assert.deepEqual(
   "Sorting leaves the original source array untouched"
 );
 
-console.log("Archive Supercross points checks passed.");
+
+
+// Motocross awards the same schedule independently for Moto 1 and Moto 2.
+const mxScore = (riderName, round, phase, place, extras = {}) => ({
+  riderName, seasonYear: 2026, series: "SMX", division: "450",
+  eventType: "Motocross", scoringPhase: phase,
+  event: `National ${round}`, round,
+  eventDate: `2026-05-${String(round + 1).padStart(2, "0")}`,
+  place, ...extras
+});
+const motocrossDatabase = {
+  seasonYear: 2026, athletes: [], schedule: [], scores: [
+    mxScore("Moto Rider A", 1, "Moto 1", 1),
+    mxScore("Moto Rider A", 1, "Moto 2", 3),
+    mxScore("Moto Rider A", 2, "Moto 1", 5),
+    mxScore("Moto Rider A", 2, "Moto 2", 2),
+    mxScore("Moto Rider B", 1, "Moto 1", 2),
+    mxScore("Moto Rider B", 1, "Moto 2", 1),
+    mxScore("Moto Rider B", 2, "Moto 1", 1),
+    mxScore("Moto Rider B", 2, "Moto 2", 1),
+    mxScore("Moto Rider A", 3, "Moto 1", 1), // Later round must not count yet.
+    mxScore("Moto Rider A", 2, "Qualifying", 1), // Qualifying is not championship scoring.
+    mxScore("Moto Rider A", 1, "Moto 1", 1, { eventType: "Supercross" })
+  ]
+};
+const selectedMoto1 = {
+  year: 2026, series: "SMX", division: "450", eventType: "Motocross",
+  scoringPhase: "Moto 1", round: 2, eventDate: "2026-05-03",
+  records: [mxScore("Moto Rider A", 2, "Moto 1", 5), mxScore("Moto Rider B", 2, "Moto 1", 1)]
+};
+assert.equal(api.pointsRaceKind("Motocross"), "motocross");
+assert.equal(api.isPointsRaceGroup(selectedMoto1), true);
+const moto1Totals = api.buildRaceChampionshipTotals(motocrossDatabase, selectedMoto1);
+assert.equal(moto1Totals.get("motoridera"), 87, "Moto 1 total includes the earlier Supercross result plus both prior motos and current Moto 1 (25 + 25 + 20 + 17)");
+assert.equal(moto1Totals.get("motoriderb"), 72, "Moto 1 totals include only prior-round motos and the current Moto 1");
+const selectedMoto2 = { ...selectedMoto1, scoringPhase: "Moto 2", records: [mxScore("Moto Rider A", 2, "Moto 2", 2), mxScore("Moto Rider B", 2, "Moto 2", 1)] };
+const moto2Totals = api.buildRaceChampionshipTotals(motocrossDatabase, selectedMoto2);
+assert.equal(moto2Totals.get("motoridera"), 109, "Moto 2 totals add the earlier Supercross result and both current-round motos");
+assert.equal(moto2Totals.get("motoriderb"), 97, "Moto 2 totals add both current-round motos");
+const motoTable = api.raceResultTable(selectedMoto2.records, null, 2026, moto2Totals, "motocross");
+assert.match(motoTable, /<th>Points Scored<\/th><th>Championship Points<\/th>/);
+assert.match(motoTable, /<td class="archive-supercross-points-cell">22<\/td>/, "the selected Moto 2 uses the same place-points schedule");
+assert.doesNotMatch(api.raceResultTable(selectedMoto2.records, null, 2026), /Championship Points/, "athlete-history result tables remain unchanged");
+
+// SMX playoff rounds 30 and 31 double and triple the standard position award.
+const smxScore = (riderName, round, place, extras = {}) => ({
+  riderName, seasonYear: 2026, series: "SMX", division: "250",
+  eventType: "SMX", scoringPhase: "Main Event", event: `SMX Round ${round}`,
+  round, eventDate: `2026-09-${String(round - 20).padStart(2, "0")}`, place, ...extras
+});
+const smxDatabase = {
+  seasonYear: 2026, athletes: [], schedule: [], scores: [
+    { ...smxScore("Playoff Rider A", 1, 1), eventType: "Supercross", scoringPhase: "Main Event" },
+    { ...smxScore("Playoff Rider A", 28, 1), eventType: "Motocross", scoringPhase: "Moto 1" },
+    { ...smxScore("Playoff Rider A", 28, 2), eventType: "Motocross", scoringPhase: "Moto 2" },
+    smxScore("Playoff Rider A", 29, 1),
+    smxScore("Playoff Rider A", 30, 2),
+    smxScore("Playoff Rider A", 31, 3),
+    smxScore("Playoff Rider A", 32, 1), // Later session must not count.
+    smxScore("Playoff Rider B", 29, 2),
+    smxScore("Playoff Rider B", 30, 1),
+    smxScore("Playoff Rider B", 31, 2)
+  ]
+};
+const selectedSmx30 = {
+  year: 2026, series: "SMX", division: "250", eventType: "SMX",
+  scoringPhase: "Main Event", round: 30, eventDate: "2026-09-10",
+  records: [smxScore("Playoff Rider A", 30, 2), smxScore("Playoff Rider B", 30, 1)]
+};
+assert.equal(api.pointsRaceKind("SMX"), "smx");
+assert.equal(api.isPointsRaceGroup(selectedSmx30), true);
+const smx30Totals = api.buildRaceChampionshipTotals(smxDatabase, selectedSmx30);
+assert.equal(api.pointsRacePointsForRecord(selectedSmx30.records[0], "smx"), 44, "SMX round 30 doubles 22 points for second place");
+assert.equal(smx30Totals.get("playoffridera"), 141, "SMX championship total carries forward Supercross, both Motocross motos and round-30 double points");
+const selectedSmx31 = {
+  ...selectedSmx30, round: 31, eventDate: "2026-09-11",
+  records: [smxScore("Playoff Rider A", 31, 3), smxScore("Playoff Rider B", 31, 2)]
+};
+const smx31Totals = api.buildRaceChampionshipTotals(smxDatabase, selectedSmx31);
+assert.equal(api.pointsRacePointsForRecord(selectedSmx31.records[0], "smx"), 60, "SMX round 31 triples 20 points for third place");
+assert.equal(smx31Totals.get("playoffridera"), 201, "SMX championship total carries forward earlier disciplines, round-30 double points and round-31 triple points");
+const smxTable = api.raceResultTable(selectedSmx31.records, null, 2026, smx31Totals, "smx");
+assert.match(smxTable, /<td class="archive-supercross-points-cell">60<\/td>/);
+assert.match(smxTable, /<td class="archive-supercross-points-cell archive-supercross-championship-points">201<\/td>/);
+
+assert.equal(api.isPointsRaceGroup({ ...selectedMoto1, year: 2023 }), false, "points display is limited to 2024–2026");
+assert.equal(api.isPointsRaceRecord({ ...mxScore("Out of range", 1, "Moto 1", 1), seasonYear: 2027 }), false);
+assert.deepEqual(
+  api.sortChampionshipResults(selectedSmx31.records, "championship", vm.runInContext('new Map([["playoffridera", 201], ["playoffriderb", 250]])', context)).map(record => record.riderName),
+  ["Playoff Rider B", "Playoff Rider A"],
+  "Championship Points sorting also works for Motocross and SMX"
+);
+
+console.log("Archive 2024–2026 Supercross, Motocross and SMX championship-points checks passed.");

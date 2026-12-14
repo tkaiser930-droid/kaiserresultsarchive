@@ -81,8 +81,8 @@ body{background-color:#0c0d12;background-image:linear-gradient(180deg,rgba(7,8,1
 }
 
 
-/* The historical Supercross classification adds two championship-scoring columns. */
-.archive-race-table table{min-width:1060px}.archive-supercross-points-cell{text-align:center;font-weight:850;font-variant-numeric:tabular-nums;white-space:nowrap}.archive-supercross-championship-points{color:var(--gold)}
+/* Supercross, Motocross and SMX classifications add two championship-scoring columns. */
+.archive-race-table table{min-width:1160px}.archive-supercross-points-cell,.archive-championship-points-cell{text-align:center;font-weight:850;font-variant-numeric:tabular-nums;white-space:nowrap}.archive-supercross-championship-points,.archive-championship-points{color:var(--gold)}
 
-/* Supercross result sorting sits alongside the athlete search and follows its responsive layout. */
+/* Championship result sorting sits alongside the athlete search and follows its responsive layout. */
 .archive-sort-label select{width:100%}

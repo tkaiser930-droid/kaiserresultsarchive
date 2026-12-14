@@ -8,7 +8,7 @@ WHAT IT DOES
 - Uses the same Kaiser Family Fantasy SMX stylesheet, racing background, header mark and complete bundled logo asset set as the supplied league website.
 - Reuses the original manufacturer logo mappings and the original F1/MotoGP race-team logo mappings, colours and sizing rules; local team-mark fallbacks are included for remote logo hosts.
 - Displays race classifications by season, series, division, event and scoring session.
-- Displays recorded bonuses, scoring-time number plates, rider/team colours, manufacturer labels and the race team recorded for each result. Scoring points are not displayed anywhere in the archive.
+- Displays recorded bonuses, scoring-time number plates, rider/team colours, manufacturer labels and the race team recorded for each result. The 2024–2026 Race Results page includes Points Scored and cumulative Championship Points for Supercross, Motocross and SMX. Motocross Moto 1 and Moto 2 count separately; SMX rounds 30 and 31 award double and triple position points. Championship totals accumulate the class season across Supercross, Motocross and SMX rounds. Results can be sorted by race result or championship points; athlete-history/profile tables do not display points.
 - Includes an athlete directory with manufacturer and race-team associations.
 - Opens an athlete profile with recent recorded results, career rounds and segments, results by series/class, race-team history and an expandable older-results table.
 - Includes separate Team History and Manufacturer History pages. Both use the original site's branded banner-card directory interface, series/season filters, search, selected-entity banner and athlete history table.
@@ -53,7 +53,7 @@ DEPLOY AS A SEPARATE RENDER WEBSITE
 4. Confirm GITHUB_REPOSITORY is tkaiser930-droid/LeagueSave. Leave GITHUB_BRANCH blank, matching the main Fantasy SMX service, so both resolve the repository's actual default branch.
 5. Deploy the new service. Its home page is the independent archive website; its data is read from the same LeagueSave repository used by the league app.
 
-The archive is intentionally read-only. It has no scoring, roster, commissioner, save or write endpoints. It does not require a separate data repository and does not change the existing LeagueSave service.
+The archive is intentionally read-only. It has no roster, commissioner, save or write endpoints; the historical points display is calculated locally from recorded finish positions using the archive scoring rules. It does not require a separate data repository and does not change the existing LeagueSave service.
 
 TROUBLESHOOTING
 ---------------

@@ -63,8 +63,8 @@ assert.match(client, /state\.activeYear/);
 assert.match(client, /&refresh=1/);
 assert.match(client, /forceReloadAll/);
 assert.match(client, /refreshed from the latest LeagueSave base and overrides/);
-// The main Race Results page exposes the requested Supercross points only;
-// athlete history/profile tables continue to use the no-points renderer.
+// The main Race Results page exposes 2024–2026 Supercross, Motocross and SMX
+// championship points; athlete history/profile tables keep the no-points renderer.
 assert.match(client, /seasonScoreFor\(b\) - seasonScoreFor\(a\)/);
 assert.match(client, /athleteClassScoreIndex\(state\.database\.scores, state\.database\.athletes\)/);
 assert.match(client, /athleteSeasonClassScore\(athlete, selectedSeries, classScoreIndex\)/);
@@ -74,8 +74,8 @@ assert.match(client, /<th>Points Scored<\/th><th>Championship Points<\/th>/);
 assert.match(client, /function sortSupercrossResults\(records, sortMode = "race", supercrossTotals = null\)/);
 assert.match(client, /raceSortLabel/);
 assert.match(client, /Championship Points/);
-assert.match(client, /sortSupercrossResults\(filtered, \$\("raceSort"\)\?\.value \|\| "race", supercrossTotals\)/);
-assert.match(client, /raceResultTable\(displayRecords, null, group.year, supercrossTotals\)/);
+assert.match(client, /sortChampionshipResults\(filtered, \$\("raceSort"\)\?\.value \|\| "race", championshipTotals\)/);
+assert.match(client, /raceResultTable\(displayRecords, null, group.year, championshipTotals, scoringKind\)/);
 assert.match(client, /raceResultTable\(records, dialog\._archiveAthlete, year\)/);
 assert.doesNotMatch(client, /<span>[^<]*points?[^<]*<\/span>/i);
 assert.doesNotMatch(client, /<h[1-6][^>]*>[^<]*points?[^<]*<\/h[1-6]>/i);
