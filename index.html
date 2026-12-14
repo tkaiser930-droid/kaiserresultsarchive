@@ -59,6 +59,12 @@
         </div>
         <div class="archive-search-row">
           <label class="archive-search-label">Find an athlete in this result<input id="raceSearch" type="search" placeholder="Search rider / driver name or number…" autocomplete="off"></label>
+          <label id="raceSortLabel" class="archive-sort-label" hidden>Sort results
+            <select id="raceSort" aria-label="Sort Supercross results">
+              <option value="race">Race Result</option>
+              <option value="championship">Championship Points</option>
+            </select>
+          </label>
           <button type="button" class="btn alt" id="clearRaceSearch">Clear search</button>
         </div>
       </section>

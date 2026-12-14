@@ -12,6 +12,7 @@ client += `\nglobalThis.__supercrossTests = {
   supercrossPointsForPlace,
   buildSupercrossChampionshipTotals,
   isSupercrossRaceGroup,
+  sortSupercrossResults,
   raceResultTable
 };\n`;
 const context = vm.createContext({ console });
@@ -110,5 +111,36 @@ const html = api.raceResultTable(selectedGroup.records, null, 2026, totals);
 assert.match(html, /<th>Points Scored<\/th><th>Championship Points<\/th>/);
 assert.match(html, /<td class="archive-supercross-points-cell">12<\/td><td class="archive-supercross-points-cell archive-supercross-championship-points">57<\/td>/);
 assert.doesNotMatch(api.raceResultTable(selectedGroup.records, null, 2026), /Championship Points/);
+
+
+
+// The Race Results page can switch between current-round finish order and
+// accumulated championship order without changing the source records.
+const sortingRecords = [
+  score("Rider C", 3, 1),
+  score("Rider B", 3, 3),
+  score("Rider A", 3, 2)
+];
+const sortingTotals = vm.runInContext('new Map([["ridera", 60], ["riderb", 45], ["riderc", 40]])', context);
+assert.deepEqual(
+  api.sortSupercrossResults(sortingRecords, "race", sortingTotals).map(record => record.riderName),
+  ["Rider C", "Rider A", "Rider B"],
+  "Race Result sort uses the selected round finishing position"
+);
+assert.deepEqual(
+  api.sortSupercrossResults(sortingRecords, "championship", sortingTotals).map(record => record.riderName),
+  ["Rider A", "Rider B", "Rider C"],
+  "Championship Points sort puts the highest cumulative total first"
+);
+assert.deepEqual(
+  api.sortSupercrossResults(sortingRecords, "championship", vm.runInContext('new Map([["ridera", 50], ["riderb", 50], ["riderc", 20]])', context)).map(record => record.riderName),
+  ["Rider A", "Rider B", "Rider C"],
+  "Championship ties are broken by current-round race position"
+);
+assert.deepEqual(
+  sortingRecords.map(record => record.riderName),
+  ["Rider C", "Rider B", "Rider A"],
+  "Sorting leaves the original source array untouched"
+);
 
 console.log("Archive Supercross points checks passed.");

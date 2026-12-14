@@ -71,7 +71,11 @@ assert.match(client, /athleteSeasonClassScore\(athlete, selectedSeries, classSco
 assert.match(client, /athleteNumberForClass\(athlete, displayClass\)/);
 assert.match(client, /function buildSupercrossChampionshipTotals\(database, selectedGroup\)/);
 assert.match(client, /<th>Points Scored<\/th><th>Championship Points<\/th>/);
-assert.match(client, /raceResultTable\(filtered, null, group.year, supercrossTotals\)/);
+assert.match(client, /function sortSupercrossResults\(records, sortMode = "race", supercrossTotals = null\)/);
+assert.match(client, /raceSortLabel/);
+assert.match(client, /Championship Points/);
+assert.match(client, /sortSupercrossResults\(filtered, \$\("raceSort"\)\?\.value \|\| "race", supercrossTotals\)/);
+assert.match(client, /raceResultTable\(displayRecords, null, group.year, supercrossTotals\)/);
 assert.match(client, /raceResultTable\(records, dialog\._archiveAthlete, year\)/);
 assert.doesNotMatch(client, /<span>[^<]*points?[^<]*<\/span>/i);
 assert.doesNotMatch(client, /<h[1-6][^>]*>[^<]*points?[^<]*<\/h[1-6]>/i);

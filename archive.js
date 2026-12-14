@@ -743,6 +743,23 @@ function buildSupercrossChampionshipTotals(database, selectedGroup) {
   return totals;
 }
 
+function sortSupercrossResults(records, sortMode = "race", supercrossTotals = null) {
+  const mode = sortMode === "championship" ? "championship" : "race";
+  return asArray(records).map((record, index) => ({ record, index })).sort((a, b) => {
+    const aPlace = Number(a.record?.place);
+    const bPlace = Number(b.record?.place);
+    const safeAPlace = Number.isFinite(aPlace) && aPlace > 0 ? aPlace : Number.MAX_SAFE_INTEGER;
+    const safeBPlace = Number.isFinite(bPlace) && bPlace > 0 ? bPlace : Number.MAX_SAFE_INTEGER;
+    if (mode === "championship") {
+      const aPoints = supercrossTotals instanceof Map ? Number(supercrossTotals.get(supercrossRiderKey(a.record)) || 0) : 0;
+      const bPoints = supercrossTotals instanceof Map ? Number(supercrossTotals.get(supercrossRiderKey(b.record)) || 0) : 0;
+      if (aPoints !== bPoints) return bPoints - aPoints;
+    }
+    if (safeAPlace !== safeBPlace) return safeAPlace - safeBPlace;
+    return a.index - b.index;
+  }).map(item => item.record);
+}
+
 function raceResultTable(records, selectedAthlete = null, sourceYear = "", supercrossTotals = null) {
   const rows = records.map(record => {
     const selected = selectedAthlete && ((selectedAthlete.id && String(record.riderId || "") === String(selectedAthlete.id)) || norm(record.riderName) === norm(selectedAthlete.name));
@@ -803,6 +820,7 @@ function renderRaceResults() {
   if (!group) {
     $("raceSummary").innerHTML = '<h3>No scored session selected</h3>';
     target.innerHTML = "";
+    if ($("raceSortLabel")) $("raceSortLabel").hidden = true;
     empty.hidden = state.groups.length > 0;
     return;
   }
@@ -813,7 +831,12 @@ function renderRaceResults() {
   const supercrossTotals = isSupercrossRaceGroup(group)
     ? buildSupercrossChampionshipTotals(state.database, group)
     : null;
-  target.innerHTML = filtered.length ? raceResultTable(filtered, null, group.year, supercrossTotals) : "";
+  const sortLabel = $("raceSortLabel");
+  if (sortLabel) sortLabel.hidden = !(supercrossTotals instanceof Map);
+  const displayRecords = supercrossTotals instanceof Map
+    ? sortSupercrossResults(filtered, $("raceSort")?.value || "race", supercrossTotals)
+    : filtered;
+  target.innerHTML = displayRecords.length ? raceResultTable(displayRecords, null, group.year, supercrossTotals) : "";
   empty.hidden = filtered.length > 0;
   if (!filtered.length) empty.textContent = "No athletes match this search in the selected session.";
 }
@@ -1635,6 +1658,7 @@ function bindEvents() {
   $("raceSeries").addEventListener("change", () => renderRaceFilters(false));
   $("raceDivision").addEventListener("change", () => renderRaceFilters(false));
   $("raceEvent").addEventListener("change", renderRaceResults);
+  $("raceSort")?.addEventListener("change", renderRaceResults);
   $("raceSearch").addEventListener("input", renderRaceResults);
   $("clearRaceSearch").addEventListener("click", () => { $("raceSearch").value = ""; renderRaceResults(); });
   $("athleteSeason").addEventListener("change", async () => {
