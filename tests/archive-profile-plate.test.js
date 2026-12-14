@@ -22,6 +22,7 @@ const functions = [
   "numberPlate",
   "findAthleteScore",
   "athletePlateSnapshotFromRecord",
+  "athleteHistoryRaceTeamValue",
   "athleteProfileNumberPlateHTML",
   "athleteHistoryNumberPlateHTML",
   "athleteSeriesList",
@@ -46,7 +47,7 @@ const context = {
   ordinalPlace: value => `${value}th`
 };
 vm.createContext(context);
-vm.runInContext(`${functions}\nglobalThis.renderProfilePlate = athleteProfileNumberPlateHTML;\nglobalThis.renderHistoryPlate = athleteHistoryNumberPlateHTML;\nglobalThis.renderDirectoryPlate = athleteDirectoryNumberPlateHTML;\nglobalThis.latestClassResult = latestAthleteClassResult;\nglobalThis.renderHistoricalRaceBanner = selectedAthleteBanner;\nglobalThis.renderHistoricalRaceTable = raceResultTable;`, context);
+vm.runInContext(`${functions}\nglobalThis.renderProfilePlate = athleteProfileNumberPlateHTML;\nglobalThis.renderHistoryPlate = athleteHistoryNumberPlateHTML;\nglobalThis.historyRaceTeam = athleteHistoryRaceTeamValue;\nglobalThis.renderDirectoryPlate = athleteDirectoryNumberPlateHTML;\nglobalThis.latestClassResult = latestAthleteClassResult;\nglobalThis.renderHistoricalRaceBanner = selectedAthleteBanner;\nglobalThis.renderHistoricalRaceTable = raceResultTable;`, context);
 
 const athlete = {
   id: "rider-1",
@@ -62,6 +63,9 @@ const athlete = {
 const profilePlate = context.renderProfilePlate(athlete);
 assert.match(profilePlate, /--number-color:#FFFFFF;--number-ink:#000000/);
 assert.match(profilePlate, />18<\/span>/);
+
+assert.equal(context.historyRaceTeam({ raceTeam: "Removed Team" }, { riderRaceTeam: "" }), "", "an explicitly removed historical team stays blank instead of falling back to the current athlete profile");
+assert.equal(context.historyRaceTeam({ raceTeam: "Legacy Team" }, {}), "Legacy Team", "legacy history rows without saved team attribution retain the profile fallback");
 
 const pointsLeaderResult = {
   riderNumber: "99",

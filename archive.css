@@ -86,3 +86,7 @@ body{background-color:#0c0d12;background-image:linear-gradient(180deg,rgba(7,8,1
 
 /* Championship result sorting sits alongside the athlete search and follows its responsive layout. */
 .archive-sort-label select{width:100%}
+
+
+/* Athlete History uses the same corrected manufacturer/team identity stripe as Race Results. */
+.archive-history-brand-cell{display:inline-flex;align-items:center;gap:8px;min-width:150px;white-space:nowrap}.archive-history-brand-cell .archive-team-stripe{width:7px;height:30px;flex:0 0 7px}.archive-history-brand-cell .archive-manufacturer{min-height:28px;padding:4px 7px}.archive-profile-results table{min-width:1120px}

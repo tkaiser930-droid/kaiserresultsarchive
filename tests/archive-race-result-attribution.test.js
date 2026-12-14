@@ -11,7 +11,10 @@ client = client.replace(/\nbindEvents\(\);\s*initializeArchive\(\);\s*$/, "");
 client += `\nglobalThis.__raceResultAttributionTests = {
   enrichScore,
   teamColor,
-  raceResultTable
+  raceResultTable,
+  historyRow,
+  historyManufacturerCellHTML,
+  athleteHistoryCurrentAttribution
 };\n`;
 const context = vm.createContext({ console });
 vm.runInContext(client, context, { filename: "archive.js" });
@@ -46,6 +49,9 @@ assert.equal(api.teamColor(josh), "#FF6600", "a corrected KTM manufacturer uses 
 const joshTable = api.raceResultTable([josh]);
 assert.match(joshTable, /--historic-team-color:#FF6600/, "the rendered race-result stripe uses the corrected manufacturer color");
 assert.match(joshTable, /<span class="brand-label">KTM<\/span>/, "the manufacturer badge continues to show the corrected manufacturer");
+const joshAthleteHistoryRow = api.historyRow({ ...josh, seasonYear: 2023, event: "Los Angeles", round: 3, eventDate: "2023-09-23" }, { raceTeam: "Old Yamaha Team" });
+assert.match(joshAthleteHistoryRow, /--historic-team-color:#FF6600/, "Athlete History uses the corrected KTM stripe instead of the stale Yamaha-blue snapshot");
+assert.match(joshAthleteHistoryRow, /<span class="brand-label">KTM<\/span>/, "Athlete History displays the corrected manufacturer badge");
 
 // An explicitly empty current or legacy score-row team value is a removal.
 // It must not fall back to the other alias or to the rider's current profile.
@@ -67,6 +73,9 @@ assert.equal(api.teamColor(removedByPrimaryField), "#E60012", "a removed MotoGP 
 const removedTable = api.raceResultTable([removedByPrimaryField]);
 assert.match(removedTable, /<td>—<\/td>/, "a removed race team displays as an em dash in the results table");
 assert.doesNotMatch(removedTable, /Team That Was Removed/, "a removed race team is not resurrected in the results table");
+const removedHistoryRow = api.historyRow({ ...removedByPrimaryField, seasonYear: 2026, event: "Test GP", round: 1, eventDate: "2026-01-01" }, { raceTeam: "Team That Was Removed", manufacturer: "Honda" });
+assert.match(removedHistoryRow, /<td>—<\/td>/, "Athlete History displays an explicitly removed race team as an em dash");
+assert.doesNotMatch(removedHistoryRow, /Team That Was Removed/, "Athlete History does not resurrect a removed team from the current profile");
 
 const removedByLegacyField = api.enrichScore({
   id: "removed-legacy",
@@ -94,6 +103,23 @@ const legacy = api.enrichScore({
   place: 8
 }, database);
 assert.equal(legacy.riderRaceTeam, "Legacy Team", "legacy results without a stored team still use the profile fallback");
+
+const directoryAthlete = { id: "josh", name: "Josh Hill", number: "751", class: "450", primarySeries: "SMX", manufacturer: "Yamaha", raceTeam: "Old Yamaha Team" };
+const directoryDatabase = {
+  schedule: [],
+  athletes: [directoryAthlete],
+  scores: [{
+    id: "josh-corrected-latest", riderId: "josh", riderName: "Josh Hill", riderNumber: "751",
+    manufacturer: "KTM", riderRaceTeam: "", series: "SMX", division: "450", event: "Latest Event",
+    round: 5, eventDate: "2026-06-01", place: 8, riderManufacturerColorAtScoring: "#003399"
+  }]
+};
+const athleteHistoryAttribution = api.athleteHistoryCurrentAttribution(directoryAthlete, "450", directoryDatabase);
+assert.equal(athleteHistoryAttribution.manufacturer, "KTM", "Athlete History uses the latest class-specific corrected manufacturer");
+assert.equal(athleteHistoryAttribution.riderRaceTeam, "", "Athlete History respects a removed latest race-team association");
+const athleteHistoryBrandCell = api.historyManufacturerCellHTML(athleteHistoryAttribution);
+assert.match(athleteHistoryBrandCell, /--historic-team-color:#FF6600/, "Athlete History directory uses KTM orange for the current class attribution");
+assert.match(athleteHistoryBrandCell, /<span class="brand-label">KTM<\/span>/, "Athlete History directory labels the corrected manufacturer");
 
 const mercedes = api.enrichScore({
   riderName: "Driver",

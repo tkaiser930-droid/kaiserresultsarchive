@@ -426,6 +426,7 @@ function athleteProfileNumberPlateHTML(athlete) {
 
 function athleteHistoryNumberPlateHTML(athlete, result) {
   const snapshot = athletePlateSnapshotFromRecord(athlete, result);
+  const historicalRaceTeam = athleteHistoryRaceTeamValue(athlete, result);
   return numberPlate({
     ...snapshot,
     ...result,
@@ -435,7 +436,7 @@ function athleteHistoryNumberPlateHTML(athlete, result) {
     series: clean(result?.series || seriesForDivision(result?.division || result?.riderClass || athlete.class)),
     manufacturer: clean(result?.manufacturer || athlete.manufacturer),
     nationality: clean(result?.nationality || athlete.nationality),
-    riderRaceTeam: clean(result?.riderRaceTeam || athlete.raceTeam || athlete.riderRaceTeam)
+    riderRaceTeam: historicalRaceTeam
   });
 }
 
@@ -1205,6 +1206,30 @@ function renderAthleteSeriesFilter() {
   fillSelect($("athleteSeries"), series.map(value => ({ value, label: value })), "All series", old);
 }
 
+function athleteHistoryRaceTeamValue(athlete, result) {
+  if (Object.prototype.hasOwnProperty.call(result || {}, "riderRaceTeam")) return clean(result.riderRaceTeam);
+  if (Object.prototype.hasOwnProperty.call(result || {}, "raceTeam")) return clean(result.raceTeam);
+  return clean(athlete?.raceTeam ?? athlete?.riderRaceTeam);
+}
+
+function athleteHistoryCurrentAttribution(athlete, className, database) {
+  const latest = latestAthleteClassResult(database, athlete, className);
+  if (latest) return enrichScore(latest, database);
+  return {
+    series: seriesForDivision(className || athlete?.primarySeries || athlete?.class),
+    division: clean(className || athlete?.class || athlete?.primarySeries),
+    manufacturer: clean(athlete?.manufacturer),
+    riderRaceTeam: athleteHistoryRaceTeamValue(athlete, null)
+  };
+}
+
+function historyManufacturerCellHTML(record) {
+  const manufacturer = clean(record?.manufacturer) || "Unknown Manufacturer";
+  const color = teamColor(record);
+  const colorLabel = isTeamColorSeries(record) && clean(record?.riderRaceTeam) ? "Race-team color" : "Manufacturer color";
+  return `<div class="archive-history-brand-cell"><span class="archive-team-stripe" style="--historic-team-color:${esc(color)}" title="${colorLabel}"></span>${manufacturerBadge(manufacturer)}</div>`;
+}
+
 function renderAthletes() {
   const search = clean($("athleteSearch").value).toLowerCase();
   const selectedSeries = $("athleteSeries").value;
@@ -1222,7 +1247,13 @@ function renderAthletes() {
     // Match the original site's class-specific number and apply the latest
     // scoring-time points-leader/champion plate styling for that same class.
     const number = athleteDirectoryNumberPlateHTML(athlete, displayClass, state.database);
-    return `<tr><td><button type="button" class="archive-athlete-link" data-open-athlete="${esc(athlete.id || "")}" data-open-athlete-name="${esc(athlete.name || "")}" data-open-athlete-class="${esc(displayClass)}">${athleteFlagPairHTML(athlete.nationality, athlete.nationalityRegion)}${number}<span class="archive-athlete-name-label">${esc(athlete.name || "Unknown athlete")}</span></button></td><td class="series">${esc(seriesText)}</td><td>${manufacturerBadge(athlete.manufacturer || "Unknown Manufacturer")}</td><td>${esc(athlete.raceTeam || "—")}</td><td>${recordCount.toLocaleString()}</td></tr>`;
+    // The Athlete History directory uses the latest saved result attribution
+    // for the selected class, so corrected manufacturers and removed teams
+    // match the Race Results page instead of stale current-profile fields.
+    const attribution = athleteHistoryCurrentAttribution(athlete, displayClass, state.database);
+    const manufacturerCell = historyManufacturerCellHTML(attribution);
+    const raceTeam = clean(attribution.riderRaceTeam) || "—";
+    return `<tr><td><button type="button" class="archive-athlete-link" data-open-athlete="${esc(athlete.id || "")}" data-open-athlete-name="${esc(athlete.name || "")}" data-open-athlete-class="${esc(displayClass)}">${athleteFlagPairHTML(athlete.nationality, athlete.nationalityRegion)}${number}<span class="archive-athlete-name-label">${esc(athlete.name || "Unknown athlete")}</span></button></td><td class="series">${esc(seriesText)}</td><td>${manufacturerCell}</td><td>${esc(raceTeam)}</td><td>${recordCount.toLocaleString()}</td></tr>`;
   }).join("");
   $("athleteTable").innerHTML = rows ? `<table><thead><tr><th>Athlete</th><th>Series</th><th>Manufacturer</th><th>Race Team</th><th>Recorded Segments</th></tr></thead><tbody>${rows}</tbody></table>` : "";
   $("athleteListCount").textContent = `${list.length.toLocaleString()} athletes · Season ${state.selectedYear}`;
@@ -1393,7 +1424,8 @@ function historyRow(record, athlete) {
   return `<tr>
     <td>${esc(record.seasonYear || "—")}</td><td class="series">${esc(series || "—")}</td><td>${esc(segment)}</td>
     <td>${athleteHistoryNumberPlateHTML(athlete || {}, record)}</td>
-    <td>${esc(record.riderRaceTeam || "—")}</td>
+    <td>${historyManufacturerCellHTML(record)}</td>
+    <td>${esc(clean(record.riderRaceTeam) || "—")}</td>
     <td><button type="button" class="archive-profile-event-link" data-profile-race-year="${esc(record.seasonYear)}" data-profile-race-id="${esc(record.id || "")}" data-profile-race-group="${esc(record.resultGroupId || "")}">${esc(eventLabel)} <span aria-hidden="true">↗</span></button></td>
     <td>${esc(ordinalPlace(record.place))}</td><td>${scoreBonusText(record)}</td><td>${esc(formatDate(record.eventDate || record.recordedAt))}</td>
   </tr>`;
@@ -1460,8 +1492,8 @@ async function openAthleteProfile(athlete, sourceYear) {
     const breakdown = career.breakdown.length ? `<div class="archive-career-breakdown"><h4>Career results by series and class</h4><div class="table"><table><thead><tr><th>Series</th><th>Class</th><th>Rounds</th><th>Recorded Segments</th><th>Podiums</th></tr></thead><tbody>${career.breakdown.map(item => `<tr><td>${esc(item.series)}</td><td>${esc(item.division)}</td><td>${item.rounds.toLocaleString()}</td><td>${item.segments.toLocaleString()}</td><td>${item.podiums.toLocaleString()}</td></tr>`).join("")}</tbody></table></div></div>` : "";
     const recent = career.records.slice(0, 10);
     const older = career.records.slice(10);
-    const columns = `<div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Race Team</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${recent.map(record => historyRow(record, athlete)).join("")}</tbody></table></div>`;
-    const olderTable = older.length ? `<details class="historical-profile-season"><summary>Show ${older.length.toLocaleString()} older scored segment${older.length === 1 ? "" : "s"}</summary><div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Race Team</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${older.map(record => historyRow(record, athlete)).join("")}</tbody></table></div></details>` : "";
+    const columns = `<div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Manufacturer</th><th>Race Team</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${recent.map(record => historyRow(record, athlete)).join("")}</tbody></table></div>`;
+    const olderTable = older.length ? `<details class="historical-profile-season"><summary>Show ${older.length.toLocaleString()} older scored segment${older.length === 1 ? "" : "s"}</summary><div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Manufacturer</th><th>Race Team</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${older.map(record => historyRow(record, athlete)).join("")}</tbody></table></div></details>` : "";
     const warning = career.missingYears.length ? `<p class="muted">Some season files could not be loaded: ${career.missingYears.join(", ")}. Displayed career totals include the seasons that were available.</p>` : "";
     const resultBlock = career.records.length ? `${breakdown}${columns}${olderTable}` : '<p class="muted">No scored race results have been recorded for this athlete in the saved seasons.</p>';
     dialog.querySelector("#archiveProfileResults").innerHTML = `<div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3><span>${career.records.length.toLocaleString()} results · ${new Set(career.records.map(record => record.seasonYear)).size} seasons</span></div>${resultBlock}${warning}<p class="archive-career-footnote">Rounds count each scheduled event once within a series, even when multiple motos or qualifying sessions are recorded.</p>`;
