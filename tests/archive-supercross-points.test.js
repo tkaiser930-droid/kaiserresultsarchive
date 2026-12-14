@@ -15,6 +15,8 @@ client += `\nglobalThis.__supercrossTests = {
   sortSupercrossResults,
   raceResultTable,
   pointsForPlace,
+  pointsForRacePlace,
+  pointsScheduleForSeason,
   pointsRaceKind,
   isPointsRaceRecord,
   isPointsRaceGroup,
@@ -33,6 +35,21 @@ for (let place = 1; place <= 22; place++) {
 }
 assert.equal(api.supercrossPointsForPlace(0), null);
 assert.equal(api.supercrossPointsForPlace(23), null);
+const oldSupercrossSchedule = [26, 23, 21, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+for (let place = 1; place <= 22; place++) {
+  assert.equal(api.supercrossPointsForPlace(place, 2018), oldSupercrossSchedule[place - 1], `2018–2023 Supercross ${place}th place scoring`);
+  assert.equal(api.supercrossPointsForPlace(place, 2023), oldSupercrossSchedule[place - 1], `2023 Supercross ${place}th place scoring`);
+}
+assert.equal(api.supercrossPointsForPlace(1, 2017), null, "historical Supercross scoring begins in 2018");
+assert.equal(api.supercrossPointsForPlace(1, 2027), null, "Supercross scoring remains limited to the supported 2018–2026 seasons");
+const oldMotocrossSchedule = [25, 22, 20, 18, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+for (let place = 1; place <= 20; place++) {
+  assert.equal(api.pointsForRacePlace(place, 2023, "motocross"), oldMotocrossSchedule[place - 1], `2023 Pro Motocross ${place}th place scoring`);
+  assert.equal(api.pointsForRacePlace(place, 2018, "motocross"), oldMotocrossSchedule[place - 1], `pre-2024 Pro Motocross ${place}th place scoring`);
+}
+assert.equal(api.pointsForRacePlace(21, 2023, "motocross"), null, "historical Pro Motocross scoring stops at 20th place");
+assert.equal(api.pointsForRacePlace(5, 2024, "motocross"), 17, "2024 Pro Motocross keeps the 2024–2026 position schedule");
+assert.equal(api.pointsForRacePlace(5, 2023, "supercross"), 18, "2023 Supercross keeps its separate historical schedule");
 
 const score = (riderName, round, place, extras = {}) => ({
   riderName,
@@ -195,6 +212,121 @@ assert.match(motoTable, /<th>Points Scored<\/th><th>Championship Points<\/th>/);
 assert.match(motoTable, /<td class="archive-supercross-points-cell">22<\/td>/, "the selected Moto 2 uses the same place-points schedule");
 assert.doesNotMatch(api.raceResultTable(selectedMoto2.records, null, 2026), /Championship Points/, "athlete-history result tables remain unchanged");
 
+// Historical Supercross (2018–2023) uses the 26–1 schedule and keeps a
+// separate championship total that does not include Pro Motocross results.
+const oldSxScore = (riderName, round, place, extras = {}) => ({
+  riderName, seasonYear: 2023, series: "SMX", division: "250",
+  eventType: "Supercross", scoringPhase: "Main Event",
+  event: `SX Round ${round}`, round,
+  eventDate: `2023-01-${String(round + 1).padStart(2, "0")}`,
+  place, ...extras
+});
+const historicSxDatabase = {
+  seasonYear: 2023, athletes: [], schedule: [], scores: [
+    oldSxScore("Historic SX Rider", 1, 1),
+    oldSxScore("Historic SX Rider", 2, 2),
+    oldSxScore("Historic SX Rider", 3, 22),
+    oldSxScore("Historic SX Rider", 1, 1, { eventType: "Motocross", scoringPhase: "Moto 1" }),
+    oldSxScore("Historic SX Rider", 2, 1, { scoringPhase: "Heat 1" })
+  ]
+};
+const historicSxGroup = {
+  year: 2023, series: "SMX", division: "250", eventType: "Supercross",
+  scoringPhase: "Main Event", round: 2, eventDate: "2023-01-03",
+  records: [oldSxScore("Historic SX Rider", 2, 2)]
+};
+const historicSxTotals = api.buildRaceChampionshipTotals(historicSxDatabase, historicSxGroup);
+assert.equal(api.pointsRacePointsForRecord(historicSxGroup.records[0], "supercross"), 23, "2023 Supercross 2nd place earns 23 points");
+assert.equal(historicSxTotals.get("historicsxrider"), 49, "2023 Supercross cumulative points use 26 + 23 and exclude Pro Motocross");
+const historicSxTable = api.raceResultTable(historicSxGroup.records, null, 2023, historicSxTotals, "supercross");
+assert.match(historicSxTable, /<td class="archive-supercross-points-cell">23<\/td><td class="archive-supercross-points-cell archive-supercross-championship-points">49<\/td>/);
+
+// Historical Pro Motocross (2023 and earlier) awards its 25–1 schedule to
+// each moto independently, accumulates only Motocross points and has no SX carry.
+const oldMxScore = (riderName, round, phase, place, extras = {}) => ({
+  riderName, seasonYear: 2023, series: "SMX", division: "450",
+  eventType: "Motocross", scoringPhase: phase,
+  event: `National ${round}`, round,
+  eventDate: `2023-05-${String(round + 1).padStart(2, "0")}`,
+  place, ...extras
+});
+const historicMxDatabase = {
+  seasonYear: 2023, athletes: [], schedule: [], scores: [
+    oldMxScore("Historic MX Rider", 1, "Moto 1", 1),
+    oldMxScore("Historic MX Rider", 1, "Moto 2", 2),
+    oldMxScore("Historic MX Rider", 2, "Moto 1", 5),
+    oldMxScore("Historic MX Rider", 2, "Moto 2", 20),
+    oldMxScore("Historic MX Rider", 3, "Moto 1", 1), // Later round must not count.
+    oldMxScore("Historic MX Rider", 1, "Moto 1", 1, { eventType: "Supercross" })
+  ]
+};
+const historicMxGroup = {
+  year: 2023, series: "SMX", division: "450", eventType: "Motocross",
+  scoringPhase: "Moto 2", round: 2, eventDate: "2023-05-03",
+  records: [oldMxScore("Historic MX Rider", 2, "Moto 2", 20)]
+};
+const historicMxTotals = api.buildRaceChampionshipTotals(historicMxDatabase, historicMxGroup);
+assert.equal(api.pointsRacePointsForRecord(historicMxGroup.records[0], "motocross"), 1, "2023 Pro Motocross 20th place earns one point per moto");
+assert.equal(historicMxTotals.get("historicmxrider"), 64, "2023 Pro Motocross cumulative points add prior and current motos only (25 + 22 + 16 + 1), excluding Supercross");
+const historicMxTable = api.raceResultTable(historicMxGroup.records, null, 2023, historicMxTotals, "motocross");
+assert.match(historicMxTable, /<td class="archive-supercross-points-cell">1<\/td><td class="archive-supercross-points-cell archive-supercross-championship-points">64<\/td>/);
+
+// SMX 2023 follows the same playoff format as 2024–2026: use the 25–0
+// playoff schedule, seed from combined historical SX + Pro MX regular-season
+// points (using each series' own 2023 schedule), then double/triple rounds 30/31.
+const historicSmxScore = (riderName, eventType, round, phase, place) => ({
+  riderName, seasonYear: 2023, series: "SMX", division: "250",
+  eventType, scoringPhase: phase, event: `${eventType} ${round}`, round,
+  eventDate: eventType === "Supercross" ? `2023-01-${String(round).padStart(2, "0")}`
+    : eventType === "Motocross" ? `2023-06-${String(round - 17).padStart(2, "0")}`
+      : `2023-09-${String(round - 20).padStart(2, "0")}`,
+  place
+});
+const historicSmxDatabase = {
+  seasonYear: 2023, athletes: [], schedule: [], scores: [
+    historicSmxScore("Historic SMX A", "Supercross", 1, "Main Event", 1),
+    historicSmxScore("Historic SMX A", "Motocross", 18, "Moto 1", 1),
+    historicSmxScore("Historic SMX A", "Motocross", 18, "Moto 2", 1),
+    historicSmxScore("Historic SMX A", "SMX", 29, "Main Event", 1),
+    historicSmxScore("Historic SMX A", "SMX", 30, "Main Event", 2),
+    historicSmxScore("Historic SMX A", "SMX", 31, "Main Event", 3),
+    historicSmxScore("Historic SMX B", "Supercross", 1, "Main Event", 2),
+    historicSmxScore("Historic SMX B", "Motocross", 18, "Moto 1", 2),
+    historicSmxScore("Historic SMX B", "Motocross", 18, "Moto 2", 2),
+    historicSmxScore("Historic SMX B", "SMX", 29, "Main Event", 2),
+    historicSmxScore("Historic SMX B", "SMX", 30, "Main Event", 1),
+    historicSmxScore("Historic SMX B", "SMX", 31, "Main Event", 2)
+  ]
+};
+const historicSelectedSmx30 = {
+  year: 2023, series: "SMX", division: "250", eventType: "SMX",
+  scoringPhase: "Main Event", round: 30, eventDate: "2023-09-10",
+  records: [
+    historicSmxScore("Historic SMX A", "SMX", 30, "Main Event", 2),
+    historicSmxScore("Historic SMX B", "SMX", 30, "Main Event", 1)
+  ]
+};
+assert.equal(api.pointsForRacePlace(1, 2023, "smx"), 25, "2023 SMX uses the 25–0 playoff schedule rather than historical SX or MX scoring");
+assert.equal(api.pointsForRacePlace(22, 2023, "smx"), 0, "2023 SMX awards zero points for 22nd place");
+assert.equal(api.isPointsRaceGroup(historicSelectedSmx30), true, "2023 SMX playoff results display points columns");
+assert.equal(api.pointsRacePointsForRecord(historicSelectedSmx30.records[0], "smx"), 44, "2023 SMX round 30 doubles the 22 points for second place");
+const historicSmx30Totals = api.buildRaceChampionshipTotals(historicSmxDatabase, historicSelectedSmx30);
+assert.equal(historicSmx30Totals.get("historicsmxa"), 94, "2023 SMX seeds the combined SX + MX leader with 25, then adds round 29 and double round 30 points");
+assert.equal(historicSmx30Totals.get("historicsmxb"), 94, "2023 SMX applies the 22-point second seed before playoff results");
+const historicSmx31Group = {
+  ...historicSelectedSmx30, round: 31, eventDate: "2023-09-17",
+  records: [
+    historicSmxScore("Historic SMX A", "SMX", 31, "Main Event", 3),
+    historicSmxScore("Historic SMX B", "SMX", 31, "Main Event", 2)
+  ]
+};
+const historicSmx31Totals = api.buildRaceChampionshipTotals(historicSmxDatabase, historicSmx31Group);
+assert.equal(api.pointsRacePointsForRecord(historicSmx31Group.records[0], "smx"), 60, "2023 SMX round 31 triples third-place points");
+assert.equal(historicSmx31Totals.get("historicsmxa"), 154, "2023 SMX championship total carries seed points and rounds 29–31 including the triple-point final");
+const historicSmxTable = api.raceResultTable(historicSmx31Group.records, null, 2023, historicSmx31Totals, "smx");
+assert.match(historicSmxTable, /<td class="archive-supercross-points-cell">60<\/td>/);
+assert.match(historicSmxTable, /<td class="archive-supercross-points-cell archive-supercross-championship-points">154<\/td>/);
+
 // SMX playoff rounds 30 and 31 double and triple the standard position award.
 const smxScore = (riderName, round, place, extras = {}) => ({
   riderName, seasonYear: 2026, series: "SMX", division: "250",
@@ -274,7 +406,12 @@ assert.equal(seed450.get("450seedrider1"), 25, "450 class is seeded independentl
 assert.equal(seed450.get("450seedrider2"), 22, "second in 450 combined points receives 22 SMX seed points");
 assert.equal(seed450.has("seedrider1"), false, "250 riders do not enter the 450 seed standings");
 
-assert.equal(api.isPointsRaceGroup({ ...selectedMoto1, year: 2023 }), false, "points display is limited to 2024–2026");
+assert.equal(api.isPointsRaceGroup({ ...selectedGroup, year: 2023 }), true, "2018–2023 Supercross race results display historical points");
+assert.equal(api.isPointsRaceGroup({ ...selectedGroup, year: 2017 }), false, "Supercross points are not displayed before 2018");
+assert.equal(api.isPointsRaceGroup({ ...selectedMoto1, year: 2023 }), true, "2023 Pro Motocross race results display historical moto points");
+assert.equal(api.isPointsRaceGroup({ ...selectedMoto1, year: 2018 }), true, "Pro Motocross historical points are available for older seasons");
+assert.equal(api.isPointsRaceGroup({ ...selectedSmx30, year: 2023 }), true, "2023 SMX uses the same playoff scoring and championship-points behavior as 2024–2026");
+assert.equal(api.isPointsRaceGroup({ ...selectedSmx30, year: 2022 }), false, "SMX scoring remains limited to the 2023–2026 seasons");
 assert.equal(api.isPointsRaceRecord({ ...mxScore("Out of range", 1, "Moto 1", 1), seasonYear: 2027 }), false);
 assert.deepEqual(
   api.sortChampionshipResults(selectedSmx31.records, "championship", vm.runInContext('new Map([["playoffridera", 201], ["playoffriderb", 250]])', context)).map(record => record.riderName),
@@ -282,4 +419,4 @@ assert.deepEqual(
   "Championship Points sorting also works for Motocross and SMX"
 );
 
-console.log("Archive 2024–2026 Supercross, Motocross and SMX championship-points checks passed.");
+console.log("Archive 2018–2026 Supercross, Pro Motocross and SMX championship-points checks passed.");

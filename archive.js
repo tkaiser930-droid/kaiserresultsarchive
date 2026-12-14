@@ -652,7 +652,13 @@ function scoreBonusText(record) {
   return asArray(record.bonuses).length ? record.bonuses.map(esc).join(", ") : "—";
 }
 
+// Position schedules used by the archive. The 2024–2026 schedule is shared
+// by Supercross, Pro Motocross and SMX; SMX 2023 uses that same playoff
+// schedule and seeding structure. Earlier Supercross and Pro Motocross
+// seasons use their own historical regular-season schedules.
 const RACE_POINTS_BY_PLACE = [null, 25, 22, 20, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
+const SUPERCROSS_2018_2023_POINTS_BY_PLACE = [null, 26, 23, 21, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+const MOTOCROSS_2023_AND_EARLIER_POINTS_BY_PLACE = [null, 25, 22, 20, 18, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 
 function pointsForPlace(value) {
   const place = Number(value);
@@ -661,9 +667,29 @@ function pointsForPlace(value) {
     : null;
 }
 
+function pointsScheduleForSeason(yearValue, kind) {
+  const year = Number(yearValue || 0);
+  if (year >= 2024 && year <= 2026) return RACE_POINTS_BY_PLACE;
+  // SMX 2023 follows the same playoff scoring, seeding, and multiplier rules
+  // as SMX 2024–2026. Its regular-season seed inputs still use the historical
+  // 2018–2023 Supercross and 2023-and-earlier Pro Motocross schedules above.
+  if (kind === "smx" && year === 2023) return RACE_POINTS_BY_PLACE;
+  if (kind === "supercross" && year >= 2018 && year <= 2023) return SUPERCROSS_2018_2023_POINTS_BY_PLACE;
+  if (kind === "motocross" && year >= 1900 && year <= 2023) return MOTOCROSS_2023_AND_EARLIER_POINTS_BY_PLACE;
+  return null;
+}
+
+function pointsForRacePlace(value, year, kind) {
+  const place = Number(value);
+  const schedule = pointsScheduleForSeason(year, kind);
+  return schedule && Number.isInteger(place) && place >= 1 && place < schedule.length
+    ? schedule[place]
+    : null;
+}
+
 // Kept as a named helper for the existing Supercross checks and scoring rules.
-function supercrossPointsForPlace(value) {
-  return pointsForPlace(value);
+function supercrossPointsForPlace(value, year = 2026) {
+  return pointsForRacePlace(value, year, "supercross");
 }
 
 function pointsRaceKind(value) {
@@ -676,14 +702,14 @@ function pointsRaceKind(value) {
 
 function isPointsRaceRecord(record) {
   const year = Number(record?.seasonYear || 0);
-  if (year < 2024 || year > 2026 || !pointsRaceKind(record?.eventType)) return false;
+  const kind = pointsRaceKind(record?.eventType);
+  if (!pointsScheduleForSeason(year, kind)) return false;
   const phase = norm(record?.scoringPhase || record?.phase);
   return !/(heat|qualifying|practice|lcq|lastchance)/.test(phase);
 }
 
 function isPointsRaceGroup(group) {
-  return !!group && Number(group.year) >= 2024 && Number(group.year) <= 2026
-    && !!pointsRaceKind(group.eventType)
+  return !!group && !!pointsScheduleForSeason(group.year, pointsRaceKind(group.eventType))
     && !/(heat|qualifying|practice|lcq|lastchance)/.test(norm(group.scoringPhase));
 }
 
@@ -735,7 +761,8 @@ function pointsRaceSessionKey(record, kind) {
 }
 
 function pointsRacePointsForRecord(record, kind = pointsRaceKind(record?.eventType)) {
-  const basePoints = pointsForPlace(record?.place);
+  const year = Number(record?.seasonYear || 0);
+  const basePoints = pointsForRacePlace(record?.place, year, kind);
   if (basePoints === null) return null;
   if (kind !== "smx") return basePoints;
   const round = Number(record?.round || 0);
