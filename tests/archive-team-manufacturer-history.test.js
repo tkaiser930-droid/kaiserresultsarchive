@@ -67,13 +67,18 @@ const seasons = new Map([
     { id: "removed", riderId: "r2", riderName: "Rider Two", seasonYear: 2026, series: "SMX", division: "250", event: "B", round: 2, manufacturer: "", riderRaceTeam: "", raceTeam: "", place: 2 },
     // Legacy rows with no saved attribution fields still use profile data as a fallback.
     { id: "legacy", riderId: "r4", riderName: "Legacy Rider", seasonYear: 2026, series: "SMX", division: "450", event: "C", round: 3, place: 3 },
-    { id: "multi-2026", riderId: "r5", riderName: "Multi-season Rider", riderNumber: "16", seasonYear: 2026, eventDate: "2026-06-01", series: "SMX", division: "450", event: "D", round: 3, manufacturer: "Yamaha", riderRaceTeam: "Team Multi Season", place: 5 }
+    { id: "multi-2026", riderId: "r5", riderName: "Multi-season Rider", riderNumber: "16", seasonYear: 2026, eventDate: "2026-06-01", series: "SMX", division: "450", event: "D", round: 3, manufacturer: "Yamaha", riderRaceTeam: "Team Multi Season", place: 5 },
+    // Historical imports can assign a fresh riderId each season and slightly
+    // vary name punctuation/diacritics. These records still describe one rider.
+    { id: "id-switch-2026", riderId: "season-2026-rider-88", riderName: "Rider ID Switch", riderNumber: "9", seasonYear: 2026, eventDate: "2026-06-08", series: "SMX", division: "450", event: "G", round: 4, manufacturer: "Yamaha", riderRaceTeam: "Team ID Switch", place: 5 }
   ] }],
   [2025, { athletes: [{ id: "r5", name: "Multi-season Rider", number: "27", raceTeam: "Team Multi Season", manufacturer: "Yamaha" }], scores: [
-    { id: "multi-2025", riderId: "r5", riderName: "Multi-season Rider", riderNumber: "27", seasonYear: 2025, eventDate: "2025-06-01", series: "SMX", division: "450", event: "E", round: 2, manufacturer: "Yamaha", riderRaceTeam: "Team Multi Season", place: 6 }
+    { id: "multi-2025", riderId: "r5", riderName: "Multi-season Rider", riderNumber: "27", seasonYear: 2025, eventDate: "2025-06-01", series: "SMX", division: "450", event: "E", round: 2, manufacturer: "Yamaha", riderRaceTeam: "Team Multi Season", place: 6 },
+    { id: "id-switch-2025", riderId: "season-2025-rider-41", riderName: "Rider-ID Switch", riderNumber: "7", seasonYear: 2025, eventDate: "2025-06-08", series: "SMX", division: "450", event: "H", round: 4, manufacturer: "Yamaha", riderRaceTeam: "Team ID Switch", place: 6 }
   ] }],
   [2024, { athletes: [{ id: "r5", name: "Multi-season Rider", number: "30", raceTeam: "Team Multi Season", manufacturer: "Yamaha" }], scores: [
-    { id: "multi-2024", riderId: "r5", riderName: "Multi-season Rider", riderNumber: "30", seasonYear: 2024, eventDate: "2024-06-01", recordedAt: "2099-01-01", series: "SMX", division: "450", event: "F", round: 1, manufacturer: "Yamaha", riderRaceTeam: "Team Multi Season", place: 7 }
+    { id: "multi-2024", riderId: "r5", riderName: "Multi-season Rider", riderNumber: "30", seasonYear: 2024, eventDate: "2024-06-01", recordedAt: "2099-01-01", series: "SMX", division: "450", event: "F", round: 1, manufacturer: "Yamaha", riderRaceTeam: "Team Multi Season", place: 7 },
+    { id: "id-switch-2024", riderId: "season-2024-rider-13", riderName: "Ríder ID Switch", riderNumber: "30", seasonYear: 2024, eventDate: "2024-06-08", series: "SMX", division: "450", event: "I", round: 4, manufacturer: "Yamaha", riderRaceTeam: "Team ID Switch", place: 7 }
   ] }]
 ]);
 const history = context.__buildEntityHistory(seasons);

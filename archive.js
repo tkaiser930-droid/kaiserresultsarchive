@@ -1532,6 +1532,22 @@ function latestHistoryRecord(a, b) {
   const bRound = Number(b.round || b.roundNumber || 0);
   return bRound > aRound ? b : a;
 }
+function historyRiderIdentity(record) {
+  // Rider IDs are not consistently stable across imported historical seasons:
+  // a single athlete can have a different ID in each season's roster. Use the
+  // normalized athlete name as the cross-season identity, with the ID only as
+  // a fallback for records that genuinely have no rider name.
+  const name = clean(record?.riderName || record?.athleteName);
+  const nameKey = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  if (nameKey) return `name:${nameKey}`;
+  const id = clean(record?.riderId || record?.athleteId);
+  return id ? `id:${id.toLowerCase()}` : "";
+}
+
 function historyAssociationRecord(record, database) {
   const enriched = enrichScore(record, database);
   const rider = asArray(database?.athletes).find(item =>
@@ -1570,7 +1586,7 @@ function buildEntityHistory(seasons) {
     for (const original of asArray(database?.scores)) {
       const record = historyAssociationRecord({ ...original, seasonYear: Number(original.seasonYear || year) }, database);
       const athleteName = clean(record.riderName) || "Unknown athlete";
-      const athleteKey = clean(record.riderId) || norm(athleteName);
+      const athleteKey = historyRiderIdentity(record);
       if (!athleteKey) continue;
       const series = historySeriesLabel(record);
       const season = Number(record.seasonYear || year);
