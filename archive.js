@@ -1778,6 +1778,23 @@ function teamHistoryRowModel(entry, series, season) {
     eventCount: periods.reduce((sum, period) => sum + Number(period.eventCount || 0), 0)
   };
 }
+function teamHistoryRiderNumberForSort(entry, model) {
+  // Match the exact number source used by historyAthleteButtonHTML: a filtered
+  // team-tenure record first, then the rider's latest saved record/profile.
+  const record = model?.latestNumberRecord || entry?.latestNumberRecord || entry?.latestResult || {};
+  return clean(record.riderNumber || entry?.rider?.number || entry?.number || "");
+}
+function compareTeamHistoryRiders(a, b) {
+  const aPlate = teamHistoryRiderNumberForSort(a.entry, a.model);
+  const bPlate = teamHistoryRiderNumberForSort(b.entry, b.model);
+  const aDigits = aPlate.match(/\d+/);
+  const bDigits = bPlate.match(/\d+/);
+  const aNumber = aDigits ? Number(aDigits[0]) : Number.POSITIVE_INFINITY;
+  const bNumber = bDigits ? Number(bDigits[0]) : Number.POSITIVE_INFINITY;
+  return aNumber - bNumber ||
+    aPlate.localeCompare(bPlate, undefined, { numeric: true, sensitivity: "base" }) ||
+    String(a.entry?.name || "").localeCompare(String(b.entry?.name || ""), undefined, { sensitivity: "base" });
+}
 function historyMatches(group, entry, series, season, search) {
   if (!historyPeriodsForEntry(entry, series, season).length) return false;
   if (!search) return true;
@@ -1836,7 +1853,8 @@ function renderEntityHistory(kind) {
       // team's full recorded tenure. The number plate comes from that rider's
       // most recent non-empty number recorded for this specific team.
       const displayEntries = entries.map(entry => ({ entry, model: teamHistoryRowModel(entry, series, season) }))
-        .filter(item => item.model);
+        .filter(item => item.model)
+        .sort(compareTeamHistoryRiders);
       const visibleYears = [...new Set(displayEntries.flatMap(item => item.model.periods.map(period => period.year)))];
       summary.textContent = `${displayEntries.length.toLocaleString()} athlete${displayEntries.length === 1 ? "" : "s"} · Seasons: ${historySeasonRangeLabel(visibleYears)}`;
       const tableRows = displayEntries.map(({ entry, model }) => {

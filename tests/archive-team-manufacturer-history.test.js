@@ -52,7 +52,7 @@ const context = {
   Map, Set, Date, Number, String, Math, Object
 };
 vm.createContext(context);
-vm.runInContext(`${helperSource}\nglobalThis.__buildEntityHistory = buildEntityHistory; globalThis.__teamHistoryRowModel = teamHistoryRowModel;`, context);
+vm.runInContext(`${helperSource}\nglobalThis.__buildEntityHistory = buildEntityHistory; globalThis.__teamHistoryRowModel = teamHistoryRowModel; globalThis.__compareTeamHistoryRiders = compareTeamHistoryRiders; globalThis.__teamHistoryRiderNumberForSort = teamHistoryRiderNumberForSort;`, context);
 const seasons = new Map([
   [2026, { keyUpdatedAt: { kaiserFantasyAthletes: 900, kaiserFantasyScores: 300 }, athletes: [
     { id: "r1", name: "Rider One", number: "7", primarySeries: "450", raceTeam: "Stale Profile Team", manufacturer: "Stale Brand" },
@@ -115,9 +115,25 @@ const filteredTeamRow = context.__teamHistoryRowModel(multiSeasonEntry, "", "202
 assert.equal(filteredTeamRow.seasonLabel, "2025", "season filters continue to restrict the displayed tenure");
 assert.equal(filteredTeamRow.latestNumberRecord.riderNumber, "27", "a season filter displays that season's most recent team number plate");
 assert.equal(filteredTeamRow.eventCount, 1);
+const numberedTeamRiders = [
+  { entry: { name: "Rider Ten", number: "10" }, model: { latestNumberRecord: { riderNumber: "10" } } },
+  { entry: { name: "Rider One W", number: "1W" }, model: { latestNumberRecord: { riderNumber: "1W" } } },
+  { entry: { name: "Rider Two", number: "2" }, model: { latestNumberRecord: { riderNumber: "2" } } },
+  { entry: { name: "Rider Without Number", number: "" }, model: { latestNumberRecord: null } },
+  { entry: { name: "Rider Seven", number: "7" }, model: { latestNumberRecord: { riderNumber: "7" } } }
+].sort(context.__compareTeamHistoryRiders);
+assert.deepEqual(numberedTeamRiders.map(item => item.entry.name), [
+  "Rider One W", "Rider Two", "Rider Seven", "Rider Ten", "Rider Without Number"
+], "Team History sorts riders by numeric plate value and places unnumbered riders last");
+const filteredNumberedRiders = [
+  { entry: { name: "Rider Thirty", number: "30" }, model: { latestNumberRecord: { riderNumber: "30" } } },
+  { entry: { name: "Rider Twenty Seven", number: "27" }, model: { latestNumberRecord: { riderNumber: "27" } } }
+].sort(context.__compareTeamHistoryRiders);
+assert.deepEqual(filteredNumberedRiders.map(item => item.entry.name), ["Rider Twenty Seven", "Rider Thirty"], "season-filtered team plates are sorted using their filtered-season number");
 assert.match(js, /Object\.prototype\.hasOwnProperty\.call\(record \|\| \{\}, "riderRaceTeam"\)/, "explicit historical team values are read from each score row");
 assert.match(js, /entry\.latestNumberRecord = latestHistoryRecord/, "the newest number plate is tracked independently from the latest score row");
 assert.match(js, /if \(kind === "teams"\) \{[\s\S]*?Each athlete is listed once\./, "Team History renders one row per rider with a season range");
+assert.match(js, /\.sort\(compareTeamHistoryRiders\)/, "Team History sorts each roster by displayed number plate");
 assert.doesNotMatch(js, /Season profile:|Profile only/, "Team History does not show unrequested profile-only decorations");
 assert.match(js, /historyAssociationRecord\(/, "historical attribution is normalized before Team History groups score rows");
 
