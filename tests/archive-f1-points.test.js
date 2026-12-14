@@ -37,6 +37,8 @@ for (let place = 1; place <= 12; place++) {
 
 assert.equal(api.pointsRaceKind({ series: "F1", eventType: "F1", scoringPhase: "Grand Prix" }), "f1");
 assert.equal(api.pointsRaceKind({ series: "F1", eventType: "F1", scoringPhase: "Sprint" }), "f1Sprint");
+assert.equal(api.pointsRaceKind({ series: "F1", eventType: "F1 Sprint Weekend", scoringPhase: "Grand Prix" }), "f1", "A Grand Prix keeps Grand Prix scoring even when the weekend event type mentions Sprint");
+assert.equal(api.pointsRaceKind({ series: "F1", eventType: "F1 Sprint Weekend", scoringPhase: "Sprint" }), "f1Sprint", "The Sprint session on that weekend uses the separate Sprint schedule");
 assert.equal(api.pointsRaceKind({ series: "Formula One", eventType: "Race", scoringPhase: "Grand Prix" }), "f1");
 assert.equal(api.pointsRaceKind({ series: "F1 Academy", eventType: "F1 Academy", scoringPhase: "Race" }), "", "F1 Academy must not inherit Formula 1 championship scoring");
 
@@ -126,4 +128,25 @@ assert.match(table, /<td class="archive-supercross-points-cell archive-supercros
 const sprintTable = api.raceResultTable(selectedSprint.records, null, 2024, sprintTotals, "f1Sprint");
 assert.match(sprintTable, /<td class="archive-supercross-points-cell">6<\/td>/, "F1 Sprint Points Scored uses the Sprint schedule");
 
-console.log("Archive F1 Grand Prix, Sprint, fastest-lap, 2021 Belgian GP half-points and championship-total checks passed.");
+// On a Sprint weekend, the weekend event label may mention Sprint for both
+// sessions. The individual scoring phase must decide which schedule applies.
+const sprintWeekendDatabase = {
+  seasonYear: 2024,
+  athletes: [],
+  schedule: [],
+  scores: [
+    { ...result("Driver C", 2024, 4, "Sprint", 1), eventType: "F1 Sprint Weekend" },
+    { ...result("Driver C", 2024, 4, "Grand Prix", 1), eventType: "F1 Sprint Weekend" }
+  ]
+};
+const sprintWeekendGrandPrix = {
+  year: 2024, series: "F1", division: "F1", eventType: "F1 Sprint Weekend",
+  scoringPhase: "Grand Prix", round: 4, eventDate: "2024-03-22",
+  records: [{ ...result("Driver C", 2024, 4, "Grand Prix", 1), eventType: "F1 Sprint Weekend" }]
+};
+assert.equal(api.pointsRaceKind(sprintWeekendGrandPrix), "f1", "Sprint weekend Grand Prix session is classified as Grand Prix");
+assert.equal(api.pointsRacePointsForRecord(sprintWeekendGrandPrix.records[0]), 25, "Sprint weekend Grand Prix winner still earns 25 points");
+const sprintWeekendTotals = api.buildRaceChampionshipTotals(sprintWeekendDatabase, sprintWeekendGrandPrix);
+assert.equal(sprintWeekendTotals.get("driverc"), 33, "Sprint weekend Grand Prix total includes 8 Sprint points plus 25 Grand Prix points");
+
+console.log("Archive F1 Grand Prix, Sprint-weekend session classification, fastest-lap, 2021 Belgian GP half-points and championship-total checks passed.");

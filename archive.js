@@ -768,8 +768,12 @@ function pointsRaceKind(value) {
     || (/^(?:f1|formula1|formulaone)(?:grandprix|gp|championship|series)$/.test(seriesKey));
   const f1Event = key === "f1" || key.includes("formula1") || key.includes("formulaone") || (key.includes("f1") && !key.includes("academy"));
   if ((f1Series || f1Event) && !seriesKey.includes("academy") && !key.includes("academy")) {
-    if (key.includes("sprint") || phaseKey.includes("sprint")) return "f1Sprint";
-    return "f1";
+    // The event type may describe the whole weekend (for example, "F1 Sprint
+    // Weekend") rather than the individual classification. The explicit
+    // scoring phase is authoritative: only a Sprint phase receives Sprint
+    // points; a Grand Prix/Race phase always keeps the 25–1 GP schedule.
+    if (phaseKey) return phaseKey.includes("sprint") ? "f1Sprint" : "f1";
+    return key.includes("sprint") ? "f1Sprint" : "f1";
   }
   if (key === "supercross") return "supercross";
   if (key === "motocross") return "motocross";
