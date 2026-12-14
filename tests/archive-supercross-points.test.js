@@ -212,6 +212,74 @@ assert.match(motoTable, /<th>Points Scored<\/th><th>Championship Points<\/th>/);
 assert.match(motoTable, /<td class="archive-supercross-points-cell">22<\/td>/, "the selected Moto 2 uses the same place-points schedule");
 assert.doesNotMatch(api.raceResultTable(selectedMoto2.records, null, 2026), /Championship Points/, "athlete-history result tables remain unchanged");
 
+
+
+// MotoGP scores Saturday Sprints and Sunday Grand Prix races separately, but
+// both sessions contribute to one season championship total.
+const motogpGrandPrixSchedule = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+const motogpSprintSchedule = [12, 9, 7, 6, 5, 4, 3, 2, 1];
+for (let place = 1; place <= 15; place++) {
+  assert.equal(api.pointsForRacePlace(place, 2026, "motogp"), motogpGrandPrixSchedule[place - 1], `MotoGP Sunday Grand Prix ${place}th place scoring`);
+}
+assert.equal(api.pointsForRacePlace(16, 2026, "motogp"), null, "MotoGP Sunday Grand Prix awards points only to the top 15");
+for (let place = 1; place <= 9; place++) {
+  assert.equal(api.pointsForRacePlace(place, 2026, "motogpSprint"), motogpSprintSchedule[place - 1], `MotoGP Saturday Sprint ${place}th place scoring`);
+}
+assert.equal(api.pointsForRacePlace(10, 2026, "motogpSprint"), null, "MotoGP Sprint awards points only to the top 9");
+assert.equal(api.pointsForRacePlace(1, 2023, "motogp"), 25, "MotoGP scoring is available for all archived MotoGP seasons");
+assert.equal(api.pointsRaceKind({ series: "MotoGP", eventType: "MotoGP", scoringPhase: "Sprint" }), "motogpSprint");
+assert.equal(api.pointsRaceKind({ series: "MotoGP", eventType: "MotoGP", scoringPhase: "Grand Prix" }), "motogp");
+assert.equal(api.pointsRaceKind({ series: "MotoGP", eventType: "Sprint", scoringPhase: "" }), "motogpSprint", "MotoGP Sprint event types are identified from the series and event type");
+
+const motogpScore = (riderName, round, phase, place, extras = {}) => ({
+  riderName, seasonYear: 2026, series: "MotoGP", division: "MotoGP",
+  eventType: "MotoGP", scoringPhase: phase, event: `Grand Prix ${round}`, round,
+  eventDate: phase === "Sprint" ? `2026-03-${String(round * 7).padStart(2, "0")}` : `2026-03-${String(round * 7 + 1).padStart(2, "0")}`,
+  place, ...extras
+});
+const motogpDatabase = {
+  seasonYear: 2026, athletes: [], schedule: [], scores: [
+    motogpScore("MotoGP Rider A", 1, "Sprint", 1),
+    motogpScore("MotoGP Rider A", 1, "Grand Prix", 2),
+    motogpScore("MotoGP Rider A", 2, "Sprint", 3),
+    motogpScore("MotoGP Rider A", 2, "Grand Prix", 1),
+    motogpScore("MotoGP Rider B", 1, "Sprint", 2),
+    motogpScore("MotoGP Rider B", 1, "Grand Prix", 1),
+    motogpScore("MotoGP Rider B", 2, "Sprint", 1),
+    motogpScore("MotoGP Rider B", 2, "Grand Prix", 3),
+    motogpScore("MotoGP Rider A", 2, "Qualifying 2", 1),
+    motogpScore("MotoGP Rider A", 3, "Sprint", 1) // Later event must not count yet.
+  ]
+};
+const selectedMotoGPSprint = {
+  year: 2026, series: "MotoGP", division: "MotoGP", eventType: "MotoGP",
+  scoringPhase: "Sprint", round: 2, eventDate: "2026-03-14",
+  records: [motogpScore("MotoGP Rider A", 2, "Sprint", 3), motogpScore("MotoGP Rider B", 2, "Sprint", 1)]
+};
+assert.equal(api.pointsRaceKind(selectedMotoGPSprint), "motogpSprint");
+assert.equal(api.isPointsRaceGroup(selectedMotoGPSprint), true);
+assert.equal(api.isPointsRaceRecord(motogpScore("MotoGP Rider A", 2, "Qualifying 2", 1)), false, "MotoGP qualifying does not score championship points");
+const motoGPSprintTotals = api.buildRaceChampionshipTotals(motogpDatabase, selectedMotoGPSprint);
+assert.equal(motoGPSprintTotals.get("motogpridera"), 39, "Sprint selected-session totals include the previous round's Sprint and Grand Prix plus the current Sprint");
+assert.equal(motoGPSprintTotals.get("motogpriderb"), 46, "Sprint selected-session totals include previous full weekend points plus current Sprint points");
+const selectedMotoGPRace = {
+  ...selectedMotoGPSprint, scoringPhase: "Grand Prix", eventDate: "2026-03-15",
+  records: [motogpScore("MotoGP Rider A", 2, "Grand Prix", 1), motogpScore("MotoGP Rider B", 2, "Grand Prix", 3)]
+};
+assert.equal(api.pointsRaceKind(selectedMotoGPRace), "motogp");
+const motoGPRaceTotals = api.buildRaceChampionshipTotals(motogpDatabase, selectedMotoGPRace);
+assert.equal(motoGPRaceTotals.get("motogpridera"), 64, "Sunday Grand Prix totals include the current weekend's Sprint and Grand Prix points");
+assert.equal(motoGPRaceTotals.get("motogpriderb"), 62, "Sunday Grand Prix totals include the current weekend's Sprint and Grand Prix points");
+assert.deepEqual(
+  api.sortChampionshipResults(selectedMotoGPSprint.records, "championship", motoGPSprintTotals).map(record => record.riderName),
+  ["MotoGP Rider B", "MotoGP Rider A"],
+  "MotoGP results support the existing cumulative Championship Points sort"
+);
+const motoGPSprintTable = api.raceResultTable(selectedMotoGPSprint.records, null, 2026, motoGPSprintTotals, "motogpSprint");
+assert.match(motoGPSprintTable, /<td class="archive-supercross-points-cell">7<\/td>/, "Sprint Points Scored uses the Sprint schedule");
+const motoGPRaceTable = api.raceResultTable(selectedMotoGPRace.records, null, 2026, motoGPRaceTotals, "motogp");
+assert.match(motoGPRaceTable, /<td class="archive-supercross-points-cell">25<\/td>/, "Sunday Points Scored uses the Grand Prix schedule");
+
 // Historical Supercross (2018–2023) uses the 26–1 schedule and keeps a
 // separate championship total that does not include Pro Motocross results.
 const oldSxScore = (riderName, round, place, extras = {}) => ({
@@ -416,7 +484,7 @@ assert.equal(api.isPointsRaceRecord({ ...mxScore("Out of range", 1, "Moto 1", 1)
 assert.deepEqual(
   api.sortChampionshipResults(selectedSmx31.records, "championship", vm.runInContext('new Map([["playoffridera", 201], ["playoffriderb", 250]])', context)).map(record => record.riderName),
   ["Playoff Rider B", "Playoff Rider A"],
-  "Championship Points sorting also works for Motocross and SMX"
+  "Championship Points sorting works for Motocross, SMX and MotoGP"
 );
 
-console.log("Archive 2018–2026 Supercross, Pro Motocross and SMX championship-points checks passed.");
+console.log("Archive Supercross, Pro Motocross, SMX and MotoGP championship-points checks passed.");

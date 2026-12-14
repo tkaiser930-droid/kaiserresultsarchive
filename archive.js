@@ -691,6 +691,16 @@ function scoreBonusText(record) {
 const RACE_POINTS_BY_PLACE = [null, 25, 22, 20, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
 const SUPERCROSS_2018_2023_POINTS_BY_PLACE = [null, 26, 23, 21, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 const MOTOCROSS_2023_AND_EARLIER_POINTS_BY_PLACE = [null, 25, 22, 20, 18, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+// Triple Crown Series and MXGP award this same 25–1 schedule separately
+// for Moto 1 and Moto 2. It applies independently of the SX/MX historical
+// schedules, whose 2024–2026 scoring and earlier rules remain unchanged.
+const TRIPLE_CROWN_MXGP_POINTS_BY_PLACE = [null, 25, 22, 20, 18, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+// MXGP qualifying races have awarded championship points since 2023: 10–1 for the top 10.
+const MXGP_QUALIFYING_RACE_POINTS_BY_PLACE = [null, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+const MOTOGP_GRAND_PRIX_POINTS_BY_PLACE = [null, 25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+const MOTOGP_SPRINT_POINTS_BY_PLACE = [null, 12, 9, 7, 6, 5, 4, 3, 2, 1];
+const F1_GRAND_PRIX_POINTS_BY_PLACE = [null, 25, 18, 15, 12, 10, 8, 6, 4, 2, 1, ...Array(12).fill(0)];
+const F1_SPRINT_POINTS_BY_PLACE = [null, 8, 7, 6, 5, 4, 3, 2, 1, ...Array(14).fill(0)];
 
 function pointsForPlace(value) {
   const place = Number(value);
@@ -701,6 +711,14 @@ function pointsForPlace(value) {
 
 function pointsScheduleForSeason(yearValue, kind) {
   const year = Number(yearValue || 0);
+  // MotoGP and F1 use separate Grand Prix and Sprint schedules. These
+  // championships combine both sessions into one season total.
+  if (kind === "motogp") return MOTOGP_GRAND_PRIX_POINTS_BY_PLACE;
+  if (kind === "motogpSprint") return MOTOGP_SPRINT_POINTS_BY_PLACE;
+  if (kind === "f1" && year >= 2010) return F1_GRAND_PRIX_POINTS_BY_PLACE;
+  if (kind === "f1Sprint" && year >= 2010) return F1_SPRINT_POINTS_BY_PLACE;
+  if (kind === "mxgpQualifyingRace" && year >= 2023) return MXGP_QUALIFYING_RACE_POINTS_BY_PLACE;
+  if (kind === "tripleCrownSeries" || kind === "mxgp") return TRIPLE_CROWN_MXGP_POINTS_BY_PLACE;
   if (year >= 2024 && year <= 2026) return RACE_POINTS_BY_PLACE;
   // SMX 2023 follows the same playoff scoring, seeding, and multiplier rules
   // as SMX 2024–2026. Its regular-season seed inputs still use the historical
@@ -725,32 +743,99 @@ function supercrossPointsForPlace(value, year = 2026) {
 }
 
 function pointsRaceKind(value) {
-  const key = norm(typeof value === "object" ? value?.eventType : value);
+  const record = value && typeof value === "object" ? value : { eventType: value };
+  const key = norm(record.eventType);
+  const seriesCandidates = [record.series, record.riderClass, record.division].map(norm).filter(Boolean);
+  const seriesKey = norm(record.series || record.riderClass || record.division);
+  const phaseKey = norm(record.scoringPhase || record.phase);
+  const hasMxOnContext = seriesCandidates.some(value => value === "mxon" || value.startsWith("mxon"));
+  const isTripleCrownSeries = seriesCandidates.some(value => ["triplecrownseries", "triplecrown", "tcs", "can", "can250", "can450"].includes(value))
+    || (!hasMxOnContext && ["triplecrownseries", "triplecrown", "tcs"].includes(key));
+  if (isTripleCrownSeries) return "tripleCrownSeries";
+  const isMxgpSeries = seriesCandidates.some(value => value === "mxgp" || value === "mx2")
+    || (!hasMxOnContext && (key === "mxgp" || key === "mx2"));
+  if (isMxgpSeries) {
+    const qualifyingText = [record.eventType, record.scoringPhase, record.phase].map(norm).join(" ");
+    if (/qualifyingrace|qualirace/.test(qualifyingText)) return "mxgpQualifyingRace";
+    return "mxgp";
+  }
+  const motoGPRecord = seriesKey === "motogp" || key.includes("motogp");
+  if (motoGPRecord) {
+    if (key.includes("sprint") || phaseKey.includes("sprint")) return "motogpSprint";
+    return "motogp";
+  }
+  const f1Series = ["f1", "formula1", "formulaone", "fiaformula1"].includes(seriesKey)
+    || (/^(?:f1|formula1|formulaone)(?:grandprix|gp|championship|series)$/.test(seriesKey));
+  const f1Event = key === "f1" || key.includes("formula1") || key.includes("formulaone") || (key.includes("f1") && !key.includes("academy"));
+  if ((f1Series || f1Event) && !seriesKey.includes("academy") && !key.includes("academy")) {
+    if (key.includes("sprint") || phaseKey.includes("sprint")) return "f1Sprint";
+    return "f1";
+  }
   if (key === "supercross") return "supercross";
   if (key === "motocross") return "motocross";
   if (["smx", "supermotocross", "smxplayoffs", "supermotocrossplayoffs"].includes(key)) return "smx";
   return "";
 }
 
+function isMotoGPPointsKind(kind) {
+  return kind === "motogp" || kind === "motogpSprint";
+}
+
+function isF1PointsKind(kind) {
+  return kind === "f1" || kind === "f1Sprint";
+}
+
+function isMotoPointsKind(kind) {
+  return kind === "motocross" || kind === "tripleCrownSeries" || kind === "mxgp";
+}
+
+function isMxgpPointsKind(kind) {
+  return kind === "mxgp" || kind === "mxgpQualifyingRace";
+}
+
+function motoPointsOrder(recordOrPhase) {
+  const phase = recordOrPhase && typeof recordOrPhase === "object"
+    ? (recordOrPhase.scoringPhase || recordOrPhase.phase)
+    : recordOrPhase;
+  return motocrossMotoOrder(phase);
+}
+
+function isSameSplitSessionChampionship(recordKind, selectedKind) {
+  return (isMotoGPPointsKind(recordKind) && isMotoGPPointsKind(selectedKind))
+    || (isF1PointsKind(recordKind) && isF1PointsKind(selectedKind));
+}
+
+function samePointsChampionshipKind(recordKind, selectedKind) {
+  return isSameSplitSessionChampionship(recordKind, selectedKind)
+    || (isMxgpPointsKind(recordKind) && isMxgpPointsKind(selectedKind))
+    || recordKind === selectedKind;
+}
+
 function isPointsRaceRecord(record) {
   const year = Number(record?.seasonYear || 0);
-  const kind = pointsRaceKind(record?.eventType);
+  const kind = pointsRaceKind(record);
   if (!pointsScheduleForSeason(year, kind)) return false;
   const phase = norm(record?.scoringPhase || record?.phase);
-  return !/(heat|qualifying|practice|lcq|lastchance)/.test(phase);
+  if (/(heat|qualifying|practice|lcq|lastchance)/.test(phase) && kind !== "mxgpQualifyingRace") return false;
+  if (kind === "mxgpQualifyingRace") return true;
+  return !isMotoPointsKind(kind) || motoPointsOrder(record) > 0;
 }
 
 function isPointsRaceGroup(group) {
-  return !!group && !!pointsScheduleForSeason(group.year, pointsRaceKind(group.eventType))
-    && !/(heat|qualifying|practice|lcq|lastchance)/.test(norm(group.scoringPhase));
+  if (!group || !pointsScheduleForSeason(group.year, pointsRaceKind(group))) return false;
+  const kind = pointsRaceKind(group);
+  const phase = norm(group.scoringPhase);
+  if (/(heat|qualifying|practice|lcq|lastchance)/.test(phase) && kind !== "mxgpQualifyingRace") return false;
+  if (kind === "mxgpQualifyingRace") return true;
+  return !isMotoPointsKind(kind) || motoPointsOrder(group) > 0;
 }
 
 function isSupercrossRaceRecord(record) {
-  return isPointsRaceRecord(record) && pointsRaceKind(record?.eventType) === "supercross";
+  return isPointsRaceRecord(record) && pointsRaceKind(record) === "supercross";
 }
 
 function isSupercrossRaceGroup(group) {
-  return isPointsRaceGroup(group) && pointsRaceKind(group?.eventType) === "supercross";
+  return isPointsRaceGroup(group) && pointsRaceKind(group) === "supercross";
 }
 
 function pointsRaceRiderKey(record) {
@@ -785,17 +870,60 @@ function motocrossMotoOrder(value) {
 }
 
 function pointsRaceSessionKey(record, kind) {
-  const roundKey = `${supercrossRoundKey(record)}|type:${kind || pointsRaceKind(record?.eventType)}`;
-  // Motocross awards the schedule separately for Moto 1 and Moto 2. Keep both
-  // sessions as distinct scoring contributions within the same event round.
-  if (kind === "motocross") return `${roundKey}|moto:${norm(record?.scoringPhase || record?.phase) || "unspecified"}`;
+  const resolvedKind = kind || pointsRaceKind(record);
+  const roundKey = `${supercrossRoundKey(record)}|type:${resolvedKind}`;
+  // Motocross, Triple Crown Series and MXGP award the schedule separately
+  // for Moto 1 and Moto 2. Canonicalize the session so aliases such as Race 1
+  // and Moto 1 cannot accidentally count twice.
+  if (isMotoPointsKind(resolvedKind)) return `${roundKey}|moto:${motoPointsOrder(record) || "unspecified"}`;
+  // MotoGP and F1 have two separately scored sessions in a weekend. Keep
+  // Sprint and Grand Prix as distinct contributions so neither overwrites the other.
+  if (isSameSplitSessionChampionship(resolvedKind, resolvedKind)) {
+    return `${roundKey}|session:${resolvedKind === "motogpSprint" || resolvedKind === "f1Sprint" ? "sprint" : "grandprix"}`;
+  }
   return roundKey;
 }
 
-function pointsRacePointsForRecord(record, kind = pointsRaceKind(record?.eventType)) {
+function bonusEntryText(value) {
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (!value || typeof value !== "object") return "";
+  return [value.key, value.type, value.label, value.name, value.title, value.description, value.bonus, value.bonusKey, value.bonusLabel, value.bonusName]
+    .filter(item => item !== undefined && item !== null).join(" ");
+}
+
+function recordHasFastestLapBonus(record) {
+  const directFlags = ["fastestLap", "fastLap", "fastestLapAwarded", "fastestLapWinner", "hasFastestLap", "isFastestLap", "fastestLapFlag", "fastestLapAtScoring", "riderFastestLapAtScoring"];
+  if (directFlags.some(field => record?.[field] === true)) return true;
+  const directLabels = [record?.fastestLap, record?.fastestLapBonus, record?.bonusKey, record?.bonusLabel, record?.bonusName];
+  if (directLabels.some(value => /fast(?:est)?\s*lap/i.test(bonusEntryText(value)))) return true;
+  const bonuses = Array.isArray(record?.bonuses) ? record.bonuses : (record?.bonuses == null ? [] : [record.bonuses]);
+  return bonuses.some(value => /fast(?:est)?\s*lap/i.test(bonusEntryText(value)));
+}
+
+function is2021BelgianGrandPrix(record) {
+  if (Number(record?.seasonYear || 0) !== 2021) return false;
+  const eventText = [record?.event, record?.eventName, record?.eventTitle, record?.grandPrix, record?.location, record?.venue]
+    .filter(Boolean).join(" ");
+  const eventKey = norm(eventText);
+  if (eventKey.includes("belgium") || eventKey.includes("belgian") || eventKey.includes("spafrancorchamps")) return true;
+  // In the 2021 F1 calendar, Round 12 was the Belgian Grand Prix. The round
+  // fallback covers older score snapshots with no stored event name.
+  return Number(record?.round || 0) === 12;
+}
+
+function pointsRacePointsForRecord(record, kind = pointsRaceKind(record)) {
   const year = Number(record?.seasonYear || 0);
   const basePoints = pointsForRacePlace(record?.place, year, kind);
   if (basePoints === null) return null;
+  if (kind === "f1") {
+    const belgianHalfPoints = is2021BelgianGrandPrix(record);
+    let points = belgianHalfPoints ? basePoints / 2 : basePoints;
+    const place = Number(record?.place);
+    if (!belgianHalfPoints && year >= 2019 && year <= 2024 && place >= 1 && place <= 10 && recordHasFastestLapBonus(record)) {
+      points += 1;
+    }
+    return points;
+  }
   if (kind !== "smx") return basePoints;
   const round = Number(record?.round || 0);
   if (round === 30) return basePoints * 2;
@@ -803,20 +931,52 @@ function pointsRacePointsForRecord(record, kind = pointsRaceKind(record?.eventTy
   return basePoints;
 }
 
+function mxgpRecordIsThroughSelectedSession(record, selectedGroup, recordKind, selectedKind) {
+  if (!isMxgpPointsKind(recordKind) || !isMxgpPointsKind(selectedKind)) return false;
+  const sameRound = supercrossRoundKey(record) === supercrossRoundKey(selectedGroup);
+  if (!sameRound) return false;
+  // The qualifying race is the first scoring session of an MXGP weekend.
+  // It contributes to either Sunday moto, but Sunday motos never count when
+  // the selected session is Saturday's qualifying race.
+  if (selectedKind === "mxgpQualifyingRace") {
+    return recordKind === "mxgpQualifyingRace"
+      && pointsRaceSessionKey(record, recordKind) === pointsRaceSessionKey(selectedGroup, selectedKind);
+  }
+  if (recordKind === "mxgpQualifyingRace") return true;
+  const recordMoto = motoPointsOrder(record);
+  const selectedMoto = motoPointsOrder(selectedGroup);
+  return !!recordMoto && !!selectedMoto && recordMoto <= selectedMoto;
+}
+
 function pointsRaceRecordIsThroughSelectedSession(record, selectedGroup, selectedKind) {
   const recordRound = Number(record?.round);
   const selectedRound = Number(selectedGroup?.round);
+  const recordKind = pointsRaceKind(record);
   if (Number.isFinite(recordRound) && recordRound > 0 && Number.isFinite(selectedRound) && selectedRound > 0) {
     if (recordRound < selectedRound) return true;
     if (recordRound > selectedRound) return false;
+    // MXGP qualifying races precede Moto 1 and Moto 2 in the same round.
+    if (isMxgpPointsKind(recordKind) && isMxgpPointsKind(selectedKind)) {
+      return mxgpRecordIsThroughSelectedSession(record, selectedGroup, recordKind, selectedKind);
+    }
     // A same-numbered current session belongs only to the selected event type;
     // earlier numbered sessions from any SMX discipline remain in the season total.
-    const recordKind = pointsRaceKind(record?.eventType);
+    if (isSameSplitSessionChampionship(recordKind, selectedKind)) {
+      const baseKind = selectedKind === "motogp" || selectedKind === "motogpSprint" ? "motogp" : "f1";
+      const sprintKind = `${baseKind}Sprint`;
+      if (selectedKind === baseKind) {
+        return recordKind === sprintKind || pointsRaceSessionKey(record, recordKind) === pointsRaceSessionKey(selectedGroup, selectedKind);
+      }
+      return recordKind === sprintKind && pointsRaceSessionKey(record, recordKind) === pointsRaceSessionKey(selectedGroup, selectedKind);
+    }
     if (recordKind !== selectedKind) return false;
-    if (selectedKind === "motocross") {
-      const recordMoto = motocrossMotoOrder(record?.scoringPhase || record?.phase);
-      const selectedMoto = motocrossMotoOrder(selectedGroup?.scoringPhase);
-      if (recordMoto && selectedMoto) return recordMoto <= selectedMoto;
+    if (isMotoPointsKind(selectedKind)) {
+      const recordMoto = motoPointsOrder(record);
+      const selectedMoto = motoPointsOrder(selectedGroup);
+      if (recordMoto && selectedMoto) {
+        return supercrossRoundKey(record) === supercrossRoundKey(selectedGroup) && recordMoto <= selectedMoto;
+      }
+      return false;
     }
     return pointsRaceSessionKey(record, recordKind) === pointsRaceSessionKey(selectedGroup, selectedKind);
   }
@@ -826,15 +986,46 @@ function pointsRaceRecordIsThroughSelectedSession(record, selectedGroup, selecte
   if (recordDate && selectedDate) {
     if (recordDate < selectedDate) return true;
     if (recordDate > selectedDate) return false;
-    const recordKind = pointsRaceKind(record?.eventType);
+    if (isMxgpPointsKind(recordKind) && isMxgpPointsKind(selectedKind)) {
+      return mxgpRecordIsThroughSelectedSession(record, selectedGroup, recordKind, selectedKind);
+    }
+    if (isSameSplitSessionChampionship(recordKind, selectedKind)) {
+      const baseKind = selectedKind === "motogp" || selectedKind === "motogpSprint" ? "motogp" : "f1";
+      const sprintKind = `${baseKind}Sprint`;
+      if (selectedKind === baseKind) {
+        return recordKind === sprintKind || pointsRaceSessionKey(record, recordKind) === pointsRaceSessionKey(selectedGroup, selectedKind);
+      }
+      return recordKind === sprintKind && pointsRaceSessionKey(record, recordKind) === pointsRaceSessionKey(selectedGroup, selectedKind);
+    }
     if (recordKind !== selectedKind) return false;
-    if (selectedKind === "motocross") {
-      const recordMoto = motocrossMotoOrder(record?.scoringPhase || record?.phase);
-      const selectedMoto = motocrossMotoOrder(selectedGroup?.scoringPhase);
-      if (recordMoto && selectedMoto) return recordMoto <= selectedMoto;
+    if (isMotoPointsKind(selectedKind)) {
+      const recordMoto = motoPointsOrder(record);
+      const selectedMoto = motoPointsOrder(selectedGroup);
+      if (recordMoto && selectedMoto) {
+        return supercrossRoundKey(record) === supercrossRoundKey(selectedGroup) && recordMoto <= selectedMoto;
+      }
+      return false;
     }
   }
-  const recordKind = pointsRaceKind(record?.eventType);
+  if (isMxgpPointsKind(recordKind) && isMxgpPointsKind(selectedKind)) {
+    return mxgpRecordIsThroughSelectedSession(record, selectedGroup, recordKind, selectedKind);
+  }
+  if (recordKind === selectedKind && isMotoPointsKind(selectedKind)) {
+    const recordMoto = motoPointsOrder(record);
+    const selectedMoto = motoPointsOrder(selectedGroup);
+    return !!recordMoto && !!selectedMoto
+      && supercrossRoundKey(record) === supercrossRoundKey(selectedGroup)
+      && recordMoto <= selectedMoto;
+  }
+  if (isSameSplitSessionChampionship(recordKind, selectedKind)) {
+    const baseKind = selectedKind === "motogp" || selectedKind === "motogpSprint" ? "motogp" : "f1";
+    const sprintKind = `${baseKind}Sprint`;
+    if (selectedKind === baseKind && recordKind === sprintKind) {
+      return supercrossRoundKey(record) === supercrossRoundKey(selectedGroup);
+    }
+    return recordKind === selectedKind
+      && pointsRaceSessionKey(record, recordKind) === pointsRaceSessionKey(selectedGroup, selectedKind);
+  }
   return recordKind === selectedKind
     && pointsRaceSessionKey(record, recordKind) === pointsRaceSessionKey(selectedGroup, selectedKind);
 }
@@ -903,7 +1094,7 @@ function buildSmxSeedPoints(database, selectedGroup) {
 
 function buildRaceChampionshipTotals(database, selectedGroup) {
   if (!isPointsRaceGroup(selectedGroup)) return null;
-  const kind = pointsRaceKind(selectedGroup.eventType);
+  const kind = pointsRaceKind(selectedGroup);
   const selectedDivision = norm(selectedGroup.division);
   const selectedSeries = norm(selectedGroup.series);
   const selectedRegionsByRider = kind === "supercross" ? new Map(asArray(selectedGroup.records).map(record => [
@@ -922,11 +1113,12 @@ function buildRaceChampionshipTotals(database, selectedGroup) {
     if (norm(record.division || record.riderClass) !== selectedDivision) continue;
     if (selectedSeries && norm(record.series) && norm(record.series) !== selectedSeries) continue;
 
-    const recordKind = pointsRaceKind(record.eventType);
+    const recordKind = pointsRaceKind(record);
     // Supercross, Pro Motocross and SMX are separate championship segments.
-    // Motocross accumulates both motos across its own season, independent of SX.
-    // SMX accumulates playoff rounds only, starting from combined SX + MX seeds.
-    if (recordKind !== kind) continue;
+    // MotoGP keeps one season championship with Sprint and Sunday GP sessions.
+    // Motocross accumulates both motos independently of SX; SMX starts from
+    // combined SX + MX seeds and then adds playoff rounds only.
+    if (!samePointsChampionshipKind(recordKind, kind)) continue;
 
     const riderKey = pointsRaceRiderKey(record);
     if (kind === "supercross" && selectedRegionsByRider.has(riderKey)) {
@@ -1047,7 +1239,7 @@ function renderRaceResults() {
   const championshipTotals = isPointsRaceGroup(group)
     ? buildRaceChampionshipTotals(state.database, group)
     : null;
-  const scoringKind = pointsRaceKind(group.eventType);
+  const scoringKind = pointsRaceKind(group);
   const sortLabel = $("raceSortLabel");
   if (sortLabel) sortLabel.hidden = !(championshipTotals instanceof Map);
   const displayRecords = championshipTotals instanceof Map
