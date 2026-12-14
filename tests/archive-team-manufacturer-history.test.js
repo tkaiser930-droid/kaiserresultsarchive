@@ -34,7 +34,7 @@ assert.doesNotMatch(historyRenderSource, /<span>[^<]*points?[^<]*<\/span>/i);
 assert.doesNotMatch(historyRenderSource, /<td[^>]*class="archive-supercross-points-cell"/i);
 // Exercise the real historical association aggregator with profile overwrites/removals.
 const start = js.indexOf("const HISTORY_SERIES_ORDER =");
-const end = js.indexOf("function entityHistoryConfig(kind)", start);
+const end = js.indexOf("function populateEntityHistoryFilters(kind)", start);
 assert.ok(start >= 0 && end > start, "History aggregation functions must be present");
 const helperSource = js.slice(start, end);
 const context = {
@@ -52,20 +52,28 @@ const context = {
   Map, Set, Date, Number, String, Math, Object
 };
 vm.createContext(context);
-vm.runInContext(`${helperSource}\nglobalThis.__buildEntityHistory = buildEntityHistory;`, context);
+vm.runInContext(`${helperSource}\nglobalThis.__buildEntityHistory = buildEntityHistory; globalThis.__teamHistoryRowModel = teamHistoryRowModel;`, context);
 const seasons = new Map([
   [2026, { keyUpdatedAt: { kaiserFantasyAthletes: 900, kaiserFantasyScores: 300 }, athletes: [
     { id: "r1", name: "Rider One", number: "7", primarySeries: "450", raceTeam: "Stale Profile Team", manufacturer: "Stale Brand" },
     { id: "r2", name: "Rider Two", number: "9", primarySeries: "250", raceTeam: "Team Removed", manufacturer: "Brand Removed" },
     { id: "r3", name: "Profile Only Rider", number: "31", primarySeries: "250", raceTeam: "Profile Only Team", manufacturer: "Profile Only Brand" },
-    { id: "r4", name: "Legacy Rider", number: "12", primarySeries: "450", raceTeam: "Legacy Fallback Team", manufacturer: "Honda" }
+    { id: "r4", name: "Legacy Rider", number: "12", primarySeries: "450", raceTeam: "Legacy Fallback Team", manufacturer: "Honda" },
+    { id: "r5", name: "Multi-season Rider", number: "16", primarySeries: "450", raceTeam: "Team Multi Season", manufacturer: "Yamaha" }
   ], scores: [
     // This is how the main site's historical correction tool stores an overwrite.
     { id: "corrected", riderId: "r1", riderName: "Rider One", seasonYear: 2026, series: "SMX", division: "450", event: "A", round: 1, manufacturer: "Kawasaki", riderRaceTeam: "Team Corrected", place: 1 },
     // An explicit blank is a removal, not a missing value. It must not fall back to the profile.
     { id: "removed", riderId: "r2", riderName: "Rider Two", seasonYear: 2026, series: "SMX", division: "250", event: "B", round: 2, manufacturer: "", riderRaceTeam: "", raceTeam: "", place: 2 },
     // Legacy rows with no saved attribution fields still use profile data as a fallback.
-    { id: "legacy", riderId: "r4", riderName: "Legacy Rider", seasonYear: 2026, series: "SMX", division: "450", event: "C", round: 3, place: 3 }
+    { id: "legacy", riderId: "r4", riderName: "Legacy Rider", seasonYear: 2026, series: "SMX", division: "450", event: "C", round: 3, place: 3 },
+    { id: "multi-2026", riderId: "r5", riderName: "Multi-season Rider", riderNumber: "16", seasonYear: 2026, eventDate: "2026-06-01", series: "SMX", division: "450", event: "D", round: 3, manufacturer: "Yamaha", riderRaceTeam: "Team Multi Season", place: 5 }
+  ] }],
+  [2025, { athletes: [{ id: "r5", name: "Multi-season Rider", number: "27", raceTeam: "Team Multi Season", manufacturer: "Yamaha" }], scores: [
+    { id: "multi-2025", riderId: "r5", riderName: "Multi-season Rider", riderNumber: "27", seasonYear: 2025, eventDate: "2025-06-01", series: "SMX", division: "450", event: "E", round: 2, manufacturer: "Yamaha", riderRaceTeam: "Team Multi Season", place: 6 }
+  ] }],
+  [2024, { athletes: [{ id: "r5", name: "Multi-season Rider", number: "30", raceTeam: "Team Multi Season", manufacturer: "Yamaha" }], scores: [
+    { id: "multi-2024", riderId: "r5", riderName: "Multi-season Rider", riderNumber: "30", seasonYear: 2024, eventDate: "2024-06-01", recordedAt: "2099-01-01", series: "SMX", division: "450", event: "F", round: 1, manufacturer: "Yamaha", riderRaceTeam: "Team Multi Season", place: 7 }
   ] }]
 ]);
 const history = context.__buildEntityHistory(seasons);
@@ -89,7 +97,22 @@ assert.equal(staleBrand, undefined, "the saved scoring-row manufacturer wins ove
 assert.equal(brandRemoved, undefined, "an explicitly empty historical manufacturer does not fall back to the profile");
 assert.equal(onlyBrand, undefined, "profile-only manufacturers do not create manufacturer history rows");
 assert.ok(kawasaki?.entries.some(entry => entry.name === "Rider One"));
+const multiSeasonTeam = history.teams.find(group => group.label === "Team Multi Season");
+assert.ok(multiSeasonTeam, "multi-season team attribution is grouped into one team history entry");
+assert.equal(multiSeasonTeam.entries.length, 1, "each rider is represented once within a race team");
+const multiSeasonEntry = multiSeasonTeam.entries[0];
+assert.equal(multiSeasonEntry.latestNumberRecord.riderNumber, "16", "the plate comes from the most recent season recorded for that team");
+assert.equal(multiSeasonEntry.latestNumberRecord.seasonYear, 2026, "historical import timestamps cannot overtake a newer season");
+const teamRow = context.__teamHistoryRowModel(multiSeasonEntry, "", "");
+assert.equal(teamRow.seasonLabel, "2024–2026", "the team-history season column is condensed into a year range");
+assert.equal(teamRow.eventCount, 3, "recorded event counts are combined across the rider's team tenure");
+const filteredTeamRow = context.__teamHistoryRowModel(multiSeasonEntry, "", "2025");
+assert.equal(filteredTeamRow.seasonLabel, "2025", "season filters continue to restrict the displayed tenure");
+assert.equal(filteredTeamRow.latestNumberRecord.riderNumber, "27", "a season filter displays that season's most recent team number plate");
+assert.equal(filteredTeamRow.eventCount, 1);
 assert.match(js, /Object\.prototype\.hasOwnProperty\.call\(record \|\| \{\}, "riderRaceTeam"\)/, "explicit historical team values are read from each score row");
+assert.match(js, /entry\.latestNumberRecord = latestHistoryRecord/, "the newest number plate is tracked independently from the latest score row");
+assert.match(js, /if \(kind === "teams"\) \{[\s\S]*?Each athlete is listed once\./, "Team History renders one row per rider with a season range");
 assert.doesNotMatch(js, /Season profile:|Profile only/, "Team History does not show unrequested profile-only decorations");
 assert.match(js, /historyAssociationRecord\(/, "historical attribution is normalized before Team History groups score rows");
 

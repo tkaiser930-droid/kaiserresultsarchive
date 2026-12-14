@@ -1520,9 +1520,17 @@ function historySortSeries(values) {
 function latestHistoryRecord(a, b) {
   if (!a) return b;
   if (!b) return a;
-  const aDate = Date.parse(a.eventDate || "") || Date.parse(a.recordedAt || "") || 0;
-  const bDate = Date.parse(b.eventDate || "") || Date.parse(b.recordedAt || "") || 0;
-  return bDate > aDate || (bDate === aDate && Number(b.seasonYear || 0) > Number(a.seasonYear || 0)) ? b : a;
+  // Season year is the primary chronology. Import/recorded timestamps can be
+  // newer for an older season when historical data is corrected later.
+  const aYear = Number(a.seasonYear || 0);
+  const bYear = Number(b.seasonYear || 0);
+  if (aYear !== bYear) return bYear > aYear ? b : a;
+  const aDate = Date.parse(a.eventDate || a.raceDate || a.date || "") || Date.parse(a.recordedAt || "") || 0;
+  const bDate = Date.parse(b.eventDate || b.raceDate || b.date || "") || Date.parse(b.recordedAt || "") || 0;
+  if (aDate !== bDate) return bDate > aDate ? b : a;
+  const aRound = Number(a.round || a.roundNumber || 0);
+  const bRound = Number(b.round || b.roundNumber || 0);
+  return bRound > aRound ? b : a;
 }
 function historyAssociationRecord(record, database) {
   const enriched = enrichScore(record, database);
@@ -1591,22 +1599,26 @@ function buildEntityHistory(seasons) {
           nationality: clean(record.nationality),
           nationalityRegion: clean(record.nationalityRegion),
           series: new Set(), seasons: new Set(), associations: new Map(), periods: new Map(),
-          events: new Set(), segments: 0, latestResult: null, latestYear: season,
+          events: new Set(), segments: 0, latestResult: null, latestNumberRecord: null, latestYear: season,
           number: clean(record.riderNumber), division: clean(record.division || record.riderClass),
           manufacturer: clean(record.manufacturer), raceTeam: clean(record.riderRaceTeam)
         };
         entry.series.add(series);
         entry.seasons.add(season);
         if (association) entry.associations.set(association, (entry.associations.get(association) || 0) + 1);
-        if (!entry.periods.has(season)) entry.periods.set(season, { year: season, series: new Set(), associations: new Map(), events: new Set(), segments: 0 });
+        if (!entry.periods.has(season)) entry.periods.set(season, { year: season, series: new Set(), associations: new Map(), events: new Set(), segments: 0, latestNumberRecord: null });
         const period = entry.periods.get(season);
         period.series.add(series);
+        if (clean(record.riderNumber)) period.latestNumberRecord = latestHistoryRecord(period.latestNumberRecord, record);
         if (association) period.associations.set(association, (period.associations.get(association) || 0) + 1);
         period.events.add(eventKey);
         period.segments++;
         entry.events.add(eventKey);
         entry.segments++;
         entry.latestResult = latestHistoryRecord(entry.latestResult, record);
+        if (clean(record.riderNumber)) {
+          entry.latestNumberRecord = latestHistoryRecord(entry.latestNumberRecord, record);
+        }
         entry.latestYear = Number(entry.latestResult?.seasonYear || season);
         if (entry.latestResult) {
           entry.id = clean(entry.latestResult.riderId || entry.id);
@@ -1627,8 +1639,9 @@ function buildEntityHistory(seasons) {
   const finalize = (kind, map) => [...map.values()].map(group => {
     const entries = [...group.entries.values()].map(entry => ({
       ...entry,
+      number: clean(entry.latestNumberRecord?.riderNumber || entry.number),
       rider: {
-        id: entry.id, name: entry.name, number: entry.number, class: entry.division,
+        id: entry.id, name: entry.name, number: clean(entry.latestNumberRecord?.riderNumber || entry.number), class: entry.division,
         primarySeries: entry.division || [...entry.series][0] || "",
         secondarySeries: [], manufacturer: entry.manufacturer, raceTeam: entry.raceTeam,
         nationality: entry.nationality, nationalityRegion: entry.nationalityRegion
@@ -1643,7 +1656,8 @@ function buildEntityHistory(seasons) {
           series: historySortSeries([...period.series]),
           associations: resultAssociations,
           eventCount: period.events.size,
-          segments: period.segments
+          segments: period.segments,
+          latestNumberRecord: period.latestNumberRecord
         };
       }).sort((a, b) => b.year - a.year),
       eventCount: entry.events.size
@@ -1725,17 +1739,39 @@ function historyEntityBannerHTML(group, kind, variant = "directory") {
   const label = esc(kicker);
   return `<div class="athlete-manufacturer-banner directory-brand-banner" style="--athlete-mfr-color:${esc(color)};--athlete-mfr-ink:${ink}" aria-label="${label}: ${display}"><div class="athlete-manufacturer-banner-brand">${image ? `<img class="athlete-manufacturer-logo ${fit}" src="${esc(image)}" ${fallback ? `data-fallback="${esc(fallback)}"` : ""} alt="${display} ${isTeam ? "race team" : "manufacturer"} logo" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback='';}else{this.hidden=true;}">` : ""}<div class="athlete-manufacturer-banner-copy"><span>${label}</span><strong>${display}</strong></div></div></div>`;
 }
+function historyPeriodsForEntry(entry, series, season) {
+  return (entry.history || []).filter(period =>
+    (!series || period.series.some(value => norm(value) === norm(series))) &&
+    (!season || period.year === Number(season))
+  );
+}
+function historySeasonRangeLabel(years) {
+  const sorted = [...new Set(years.map(Number).filter(Number.isFinite))].sort((a, b) => a - b);
+  if (!sorted.length) return "—";
+  return sorted.length === 1 ? String(sorted[0]) : `${sorted[0]}–${sorted[sorted.length - 1]}`;
+}
+function teamHistoryRowModel(entry, series, season) {
+  const periods = historyPeriodsForEntry(entry, series, season);
+  if (!periods.length) return null;
+  return {
+    periods,
+    seasonLabel: historySeasonRangeLabel(periods.map(period => period.year)),
+    series: historySortSeries([...new Set(periods.flatMap(period => period.series))]),
+    associations: [...new Set(periods.flatMap(period => period.associations || []))].sort((a, b) => a.localeCompare(b)),
+    latestNumberRecord: periods.reduce((latest, period) => latestHistoryRecord(latest, period.latestNumberRecord), null),
+    eventCount: periods.reduce((sum, period) => sum + Number(period.eventCount || 0), 0)
+  };
+}
 function historyMatches(group, entry, series, season, search) {
-  const periods = entry.history || [];
-  if (series && !periods.some(period => period.series.some(value => norm(value) === norm(series)) && (!season || period.year === Number(season)))) return false;
-  if (!series && season && !periods.some(period => period.year === Number(season))) return false;
+  if (!historyPeriodsForEntry(entry, series, season).length) return false;
   if (!search) return true;
   return norm([group.label, entry.name, entry.number, entry.manufacturer, entry.raceTeam, ...entry.series, ...entry.associations].join(" ")).includes(norm(search));
 }
-function historyAthleteButtonHTML(entry) {
-  const record = entry.latestResult || {};
+function historyAthleteButtonHTML(entry, filteredNumberRecord = null) {
+  const result = entry.latestResult || {};
+  const record = filteredNumberRecord || entry.latestNumberRecord || result;
   const rider = entry.rider || {};
-  const year = entry.latestYear || record.seasonYear || state.selectedYear;
+  const year = entry.latestYear || result.seasonYear || state.selectedYear;
   const number = record.riderNumber ? athleteHistoryNumberPlateHTML(rider, record) : athleteProfileNumberPlateHTML(rider);
   return `<button type="button" class="archive-athlete-link" data-open-athlete="${esc(entry.id || "")}" data-open-athlete-name="${esc(entry.name)}" data-open-athlete-class="${esc(entry.division || rider.class || "")}" data-open-athlete-year="${esc(year)}">${athleteFlagPairHTML(entry.nationality, entry.nationalityRegion)}${number}<span class="archive-athlete-name-label">${esc(entry.name)}</span></button>`;
 }
@@ -1779,17 +1815,33 @@ function renderEntityHistory(kind) {
     detail.hidden = false;
     banner.innerHTML = historyEntityBannerHTML(selected, kind, "profile");
     const entries = selected.entries.filter(entry => historyMatches(selected, entry, series, season, search));
-    const periods = entries.flatMap(entry => (entry.history || [])
-      .filter(period => (!series || period.series.some(value => norm(value) === norm(series))) && (!season || period.year === Number(season)))
+    if (kind === "teams") {
+      // A race-team roster shows one row per athlete across the selected
+      // team's full recorded tenure. The number plate comes from that rider's
+      // most recent non-empty number recorded for this specific team.
+      const displayEntries = entries.map(entry => ({ entry, model: teamHistoryRowModel(entry, series, season) }))
+        .filter(item => item.model);
+      const visibleYears = [...new Set(displayEntries.flatMap(item => item.model.periods.map(period => period.year)))];
+      summary.textContent = `${displayEntries.length.toLocaleString()} athlete${displayEntries.length === 1 ? "" : "s"} · Seasons: ${historySeasonRangeLabel(visibleYears)}`;
+      const tableRows = displayEntries.map(({ entry, model }) => {
+        const associationHTML = model.associations.map(value => manufacturerBadge(value)).join(" ") || "—";
+        const eventCount = model.eventCount ? model.eventCount.toLocaleString() : "—";
+        return `<tr><td>${historyAthleteButtonHTML(entry, model.latestNumberRecord)}</td><td>${esc(model.seasonLabel)}</td><td class="series">${esc(model.series.join(" · "))}</td><td>${associationHTML}</td><td>${eventCount}</td></tr>`;
+      }).join("");
+      rows.innerHTML = tableRows ? `<table><thead><tr><th>Athlete</th><th>Seasons</th><th>Series</th><th>Manufacturer</th><th>Recorded Events</th></tr></thead><tbody>${tableRows}</tbody></table>` : "";
+      empty.hidden = displayEntries.length > 0;
+      count.textContent = `${displayEntries.length.toLocaleString()} athletes associated with ${selected.label}${series ? ` · ${series}` : ""}${season ? ` · ${season}` : ""}. Each athlete is listed once.`;
+      return;
+    }
+    // Manufacturer History retains its existing one-row-per-season layout.
+    const periods = entries.flatMap(entry => historyPeriodsForEntry(entry, series, season)
       .map(period => ({ entry, period })));
     const seasonLabels = [...new Set(periods.map(item => item.period.year))].sort((a, b) => b - a).join(", ");
     const summaryParts = [`${entries.length.toLocaleString()} athlete${entries.length === 1 ? "" : "s"}`, `${periods.length.toLocaleString()} athlete-season entries`, `Seasons: ${seasonLabels || "—"}`];
     summary.textContent = summaryParts.join(" · ");
-    const associationLabel = kind === "teams" ? "Manufacturer" : "Race Team";
+    const associationLabel = "Race Team";
     const tableRows = periods.map(({ entry, period }) => {
-      const associationHTML = kind === "manufacturers"
-        ? period.associations.map(value => esc(value)).join(" · ") || "—"
-        : period.associations.map(value => manufacturerBadge(value)).join(" ") || "—";
+      const associationHTML = period.associations.map(value => esc(value)).join(" · ") || "—";
       const eventCount = period.eventCount ? period.eventCount.toLocaleString() : "—";
       return `<tr><td>${historyAthleteButtonHTML(entry)}</td><td>${period.year}</td><td class="series">${esc(period.series.join(" · "))}</td><td>${associationHTML}</td><td>${eventCount}</td></tr>`;
     }).join("");
