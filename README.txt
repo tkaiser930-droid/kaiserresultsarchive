@@ -75,3 +75,15 @@ BWT RACING POINT LOGO ASSET
 The Racing Point race-team mapping uses the exact user-supplied BWT Racing Point WebP at assets/logos/race-teams/bwt-racing-point-user.webp. The image is bundled byte-for-byte, retains its original wide aspect ratio, and is used only for the Racing Point race team; manufacturer mappings are unchanged.
 
 The Red Bull Racing race-team mapping uses the exact user-supplied 2026 SVG at assets/logos/race-teams/red-bull-racing-2026.svg. The asset is bundled byte-for-byte and displayed with a wide fit. The Red Bull manufacturer mapping remains unchanged.
+
+Race-result attribution correction
+----------------------------------
+Manufacturer-color series now derive the left-side result stripe from the
+corrected manufacturer value, rather than allowing an old team/manufacturer
+color snapshot to override a later manufacturer correction. F1 and MotoGP
+team-color rows retain their scoring-time team color snapshots. An explicitly
+empty saved riderRaceTeam or legacy raceTeam field is treated as a removal and
+is not repopulated from an older alias or the current athlete profile. Older
+score rows without either saved field continue to use the athlete profile as
+a compatibility fallback. Regression coverage is included in
+ tests/archive-race-result-attribution.test.js.

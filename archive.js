@@ -211,8 +211,8 @@ function resolveScheduledEvent(record, schedule) {
 }
 
 function enrichScore(record, database) {
-  const scheduled = resolveScheduledEvent(record, database.schedule);
-  const rider = database.athletes.find(item =>
+  const scheduled = resolveScheduledEvent(record, asArray(database?.schedule));
+  const rider = asArray(database?.athletes).find(item =>
     (record.riderId && String(item.id || "") === String(record.riderId)) ||
     (record.riderName && norm(item.name) === norm(record.riderName))
   );
@@ -221,6 +221,16 @@ function enrichScore(record, database) {
     if (["race1", "moto1"].includes(norm(phase))) phase = "Moto 1";
     if (["race2", "moto2"].includes(norm(phase))) phase = "Moto 2";
   }
+  // Historical scoring rows are authoritative for race attribution. In
+  // particular, an explicitly empty riderRaceTeam/raceTeam means the team
+  // was removed; do not resurrect it from the legacy alias or current profile.
+  const hasSavedRaceTeam = Object.prototype.hasOwnProperty.call(record || {}, "riderRaceTeam");
+  const hasLegacyRaceTeam = Object.prototype.hasOwnProperty.call(record || {}, "raceTeam");
+  const savedRaceTeam = hasSavedRaceTeam
+    ? record.riderRaceTeam
+    : hasLegacyRaceTeam
+      ? record.raceTeam
+      : (rider?.raceTeam ?? rider?.riderRaceTeam);
   return {
     ...record,
     event: clean(record.event || scheduled?.name),
@@ -231,7 +241,7 @@ function enrichScore(record, database) {
     riderName: clean(record.riderName || record.athleteName || rider?.name || "Unknown athlete"),
     riderNumber: clean(record.riderNumber || rider?.number),
     manufacturer: clean(record.manufacturer || rider?.manufacturer || "Unknown Manufacturer"),
-    riderRaceTeam: clean(record.riderRaceTeam || record.raceTeam || rider?.raceTeam),
+    riderRaceTeam: clean(savedRaceTeam),
     nationality: clean(record.nationality || rider?.nationality),
     teamName: clean(record.teamName || "Unrostered / Free Agent")
   };
@@ -636,16 +646,37 @@ function isPertaminaVR46Team(value) {
 
 function historicalRaceTeamColor(teamName, savedColor = "", fallback = "") {
   if (isPertaminaVR46Team(teamName)) return "#EFFF00";
+  // Team-color series keep their scoring-time team color when a saved
+  // snapshot exists. The configured team/manufacturer mapping is the fallback.
   if (/^#[0-9a-f]{6}$/i.test(String(savedColor || ""))) return String(savedColor);
   return raceTeamBrand(teamName)?.color || fallback || "#6B7280";
 }
 
 function teamColor(record) {
-  const teamSeries = isTeamColorSeries(record) && clean(record.riderRaceTeam);
-  if (teamSeries) return historicalRaceTeamColor(record.riderRaceTeam, record.riderTeamColorAtScoring, historicalTeamBrandConfig(record)?.color || brandColor(record.manufacturer || ""));
-  const saved = clean(record.riderTeamColorAtScoring || record.riderManufacturerColorAtScoring);
-  if (/^#[0-9a-f]{6}$/i.test(saved)) return saved;
-  return brandColor(record.manufacturer || "");
+  const manufacturer = clean(record?.manufacturer || "");
+  const manufacturerIsKnown = !!brandKey(manufacturer);
+  const manufacturerColor = brandColor(manufacturer);
+  const savedManufacturerColor = clean(record?.riderManufacturerColorAtScoring || "");
+  const savedTeamColor = clean(record?.riderTeamColorAtScoring || "");
+
+  if (isTeamColorSeries(record)) {
+    const teamName = clean(record?.riderRaceTeam || "");
+    if (teamName) {
+      return historicalRaceTeamColor(teamName, savedTeamColor, historicalTeamBrandConfig(record)?.color || manufacturerColor);
+    }
+    // When a team association has explicitly been removed, use the
+    // manufacturer's identity instead of leaving the old team's stripe behind.
+    if (manufacturerIsKnown) return manufacturerColor;
+    if (/^#[0-9a-f]{6}$/i.test(savedManufacturerColor)) return savedManufacturerColor;
+    return manufacturerColor;
+  }
+
+  // Manufacturer-color series must follow the corrected manufacturer field.
+  // Do not let an old team-color snapshot mask a correction from Yamaha to KTM.
+  if (manufacturerIsKnown) return manufacturerColor;
+  if (/^#[0-9a-f]{6}$/i.test(savedManufacturerColor)) return savedManufacturerColor;
+  if (/^#[0-9a-f]{6}$/i.test(savedTeamColor)) return savedTeamColor;
+  return manufacturerColor;
 }
 
 function scoreBonusText(record) {
@@ -954,7 +985,7 @@ function raceResultTable(records, selectedAthlete = null, sourceYear = "", champ
     return `<tr class="${selected ? "is-selected-athlete" : ""}"${selected ? ' aria-current="true"' : ""}>
       <td>${esc(ordinalPlace(record.place))}</td>
       ${pointsCell}
-      <td class="historical-race-color-cell"><span class="archive-team-stripe" style="--historic-team-color:${esc(teamColor(record))}" title="Scoring-time team / manufacturer color"></span></td>
+      <td class="historical-race-color-cell"><span class="archive-team-stripe" style="--historic-team-color:${esc(teamColor(record))}" title="Manufacturer or scoring-time team color"></span></td>
       <td><div class="archive-race-athlete">${nameButton}</div></td>
       <td>${manufacturerBadge(record.manufacturer)}</td>
       <td>${esc(record.riderRaceTeam || "—")}</td>
