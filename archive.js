@@ -780,6 +780,68 @@ function pointsRaceRecordIsThroughSelectedSession(record, selectedGroup, selecte
     && pointsRaceSessionKey(record, recordKind) === pointsRaceSessionKey(selectedGroup, selectedKind);
 }
 
+const SMX_SEED_POINTS_BY_RANK = [null, 25, 22, 20, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2];
+
+function buildSmxSeedPoints(database, selectedGroup) {
+  const seasonYear = Number(selectedGroup?.year);
+  const selectedDivision = norm(selectedGroup?.division);
+  const selectedSeries = norm(selectedGroup?.series);
+  const regularSeasonResults = new Map();
+
+  // Supercross and Pro Motocross are separate championships: SX points do
+  // not carry into MX standings. For SMX seeding only, combine both completed
+  // regular-season point totals, ranking the 250 and 450 classes separately.
+  for (const original of asArray(database?.scores)) {
+    const record = enrichScore(original, database);
+    if (!isPointsRaceRecord(record)) continue;
+    const recordKind = pointsRaceKind(record.eventType);
+    if (recordKind !== "supercross" && recordKind !== "motocross") continue;
+    if (Number(record.seasonYear || database.seasonYear) !== seasonYear) continue;
+    if (norm(record.division || record.riderClass) !== selectedDivision) continue;
+    if (selectedSeries && norm(record.series) && norm(record.series) !== selectedSeries) continue;
+
+    const riderKey = pointsRaceRiderKey(record);
+    const points = pointsRacePointsForRecord(record, recordKind);
+    if (!riderKey || points === null) continue;
+
+    // Event type is part of the session key, so a Supercross round and a
+    // Motocross moto can never overwrite or collapse into one another.
+    const resultKey = `${riderKey}|${pointsRaceSessionKey(record, recordKind)}`;
+    const previous = regularSeasonResults.get(resultKey);
+    const place = Number(record.place);
+    // Duplicate saved rows for one rider/session contribute only once.
+    if (previous === undefined || points > previous.points) {
+      regularSeasonResults.set(resultKey, { points, place });
+    }
+  }
+
+  const standings = new Map();
+  for (const [resultKey, result] of regularSeasonResults) {
+    const riderKey = resultKey.slice(0, resultKey.indexOf("|"));
+    if (!standings.has(riderKey)) standings.set(riderKey, { points: 0, finishes: Array(23).fill(0) });
+    const standing = standings.get(riderKey);
+    standing.points += result.points;
+    if (Number.isInteger(result.place) && result.place >= 1 && result.place <= 22) {
+      standing.finishes[result.place] += 1;
+    }
+  }
+
+  const ranked = [...standings.entries()].sort((a, b) => {
+    if (a[1].points !== b[1].points) return b[1].points - a[1].points;
+    for (let place = 1; place <= 22; place++) {
+      if (a[1].finishes[place] !== b[1].finishes[place]) {
+        return b[1].finishes[place] - a[1].finishes[place];
+      }
+    }
+    return a[0].localeCompare(b[0]);
+  });
+
+  return new Map(ranked.slice(0, 20).map(([riderKey], index) => [
+    riderKey,
+    SMX_SEED_POINTS_BY_RANK[index + 1]
+  ]));
+}
+
 function buildRaceChampionshipTotals(database, selectedGroup) {
   if (!isPointsRaceGroup(selectedGroup)) return null;
   const kind = pointsRaceKind(selectedGroup.eventType);
@@ -789,6 +851,10 @@ function buildRaceChampionshipTotals(database, selectedGroup) {
     pointsRaceRiderKey(record), supercrossRegionKey(record)
   ]).filter(([riderKey]) => riderKey)) : new Map();
   const resultsByRiderAndSession = new Map();
+  // SMX is a fresh championship: begin with seed points based on combined
+  // Supercross + Pro Motocross regular-season standings, then add only SMX
+  // playoff round points. Neither regular-season series carries its raw total.
+  const totals = kind === "smx" ? buildSmxSeedPoints(database, selectedGroup) : new Map();
 
   for (const original of asArray(database?.scores)) {
     const record = enrichScore(original, database);
@@ -796,6 +862,13 @@ function buildRaceChampionshipTotals(database, selectedGroup) {
     if (Number(record.seasonYear || database.seasonYear) !== Number(selectedGroup.year)) continue;
     if (norm(record.division || record.riderClass) !== selectedDivision) continue;
     if (selectedSeries && norm(record.series) && norm(record.series) !== selectedSeries) continue;
+
+    const recordKind = pointsRaceKind(record.eventType);
+    // Supercross, Pro Motocross and SMX are separate championship segments.
+    // Motocross accumulates both motos across its own season, independent of SX.
+    // SMX accumulates playoff rounds only, starting from combined SX + MX seeds.
+    if (recordKind !== kind) continue;
+
     const riderKey = pointsRaceRiderKey(record);
     if (kind === "supercross" && selectedRegionsByRider.has(riderKey)) {
       const selectedRegion = selectedRegionsByRider.get(riderKey);
@@ -803,7 +876,6 @@ function buildRaceChampionshipTotals(database, selectedGroup) {
     }
     if (!pointsRaceRecordIsThroughSelectedSession(record, selectedGroup, kind)) continue;
 
-    const recordKind = pointsRaceKind(record.eventType);
     const points = pointsRacePointsForRecord(record, recordKind);
     if (!riderKey || points === null) continue;
     const resultKey = `${riderKey}|${pointsRaceSessionKey(record, recordKind)}`;
@@ -813,7 +885,6 @@ function buildRaceChampionshipTotals(database, selectedGroup) {
     if (previous === undefined || points > previous) resultsByRiderAndSession.set(resultKey, points);
   }
 
-  const totals = new Map();
   for (const [resultKey, points] of resultsByRiderAndSession) {
     const riderKey = resultKey.slice(0, resultKey.indexOf("|"));
     totals.set(riderKey, (totals.get(riderKey) || 0) + points);

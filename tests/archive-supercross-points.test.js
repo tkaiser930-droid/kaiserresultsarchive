@@ -20,7 +20,8 @@ client += `\nglobalThis.__supercrossTests = {
   isPointsRaceGroup,
   buildRaceChampionshipTotals,
   sortChampionshipResults,
-  pointsRacePointsForRecord
+  pointsRacePointsForRecord,
+  buildSmxSeedPoints
 };\n`;
 const context = vm.createContext({ console });
 vm.runInContext(client, context, { filename: "archive.js" });
@@ -183,11 +184,11 @@ const selectedMoto1 = {
 assert.equal(api.pointsRaceKind("Motocross"), "motocross");
 assert.equal(api.isPointsRaceGroup(selectedMoto1), true);
 const moto1Totals = api.buildRaceChampionshipTotals(motocrossDatabase, selectedMoto1);
-assert.equal(moto1Totals.get("motoridera"), 87, "Moto 1 total includes the earlier Supercross result plus both prior motos and current Moto 1 (25 + 25 + 20 + 17)");
+assert.equal(moto1Totals.get("motoridera"), 62, "Pro Motocross starts from zero after Supercross and includes both prior motos plus current Moto 1 (25 + 20 + 17)");
 assert.equal(moto1Totals.get("motoriderb"), 72, "Moto 1 totals include only prior-round motos and the current Moto 1");
 const selectedMoto2 = { ...selectedMoto1, scoringPhase: "Moto 2", records: [mxScore("Moto Rider A", 2, "Moto 2", 2), mxScore("Moto Rider B", 2, "Moto 2", 1)] };
 const moto2Totals = api.buildRaceChampionshipTotals(motocrossDatabase, selectedMoto2);
-assert.equal(moto2Totals.get("motoridera"), 109, "Moto 2 totals add the earlier Supercross result and both current-round motos");
+assert.equal(moto2Totals.get("motoridera"), 84, "Moto 2 totals add both current-round motos without carrying Supercross points");
 assert.equal(moto2Totals.get("motoriderb"), 97, "Moto 2 totals add both current-round motos");
 const motoTable = api.raceResultTable(selectedMoto2.records, null, 2026, moto2Totals, "motocross");
 assert.match(motoTable, /<th>Points Scored<\/th><th>Championship Points<\/th>/);
@@ -223,17 +224,55 @@ assert.equal(api.pointsRaceKind("SMX"), "smx");
 assert.equal(api.isPointsRaceGroup(selectedSmx30), true);
 const smx30Totals = api.buildRaceChampionshipTotals(smxDatabase, selectedSmx30);
 assert.equal(api.pointsRacePointsForRecord(selectedSmx30.records[0], "smx"), 44, "SMX round 30 doubles 22 points for second place");
-assert.equal(smx30Totals.get("playoffridera"), 141, "SMX championship total carries forward Supercross, both Motocross motos and round-30 double points");
+assert.equal(smx30Totals.get("playoffridera"), 94, "SMX total starts with a combined SX + Pro Motocross seed allocation, then adds round 29 and round-30 double points");
 const selectedSmx31 = {
   ...selectedSmx30, round: 31, eventDate: "2026-09-11",
   records: [smxScore("Playoff Rider A", 31, 3), smxScore("Playoff Rider B", 31, 2)]
 };
 const smx31Totals = api.buildRaceChampionshipTotals(smxDatabase, selectedSmx31);
 assert.equal(api.pointsRacePointsForRecord(selectedSmx31.records[0], "smx"), 60, "SMX round 31 triples 20 points for third place");
-assert.equal(smx31Totals.get("playoffridera"), 201, "SMX championship total carries forward earlier disciplines, round-30 double points and round-31 triple points");
+assert.equal(smx31Totals.get("playoffridera"), 154, "SMX keeps its combined SX + Pro Motocross seed allocation, then adds rounds 29–31 with the double/triple multipliers");
 const smxTable = api.raceResultTable(selectedSmx31.records, null, 2026, smx31Totals, "smx");
 assert.match(smxTable, /<td class="archive-supercross-points-cell">60<\/td>/);
-assert.match(smxTable, /<td class="archive-supercross-points-cell archive-supercross-championship-points">201<\/td>/);
+assert.match(smxTable, /<td class="archive-supercross-points-cell archive-supercross-championship-points">154<\/td>/);
+
+// SMX seed rankings use combined Supercross + Pro Motocross regular-season
+// points, independently for each class. SX points remain separate from the
+// Pro MX championship total but are included when the SMX seeds are calculated.
+const seedScore = (riderName, eventType, round, phase, place, division = "250") => ({
+  riderName, seasonYear: 2026, series: "SMX", division, eventType,
+  scoringPhase: phase, event: `${eventType} ${round}`, round,
+  eventDate: eventType === "Supercross" ? `2026-01-${String(round).padStart(2, "0")}` : `2026-06-${String(round - 17).padStart(2, "0")}`,
+  place
+});
+const seedScores = [];
+for (let rank = 1; rank <= 21; rank++) {
+  const riderName = `Seed Rider ${rank}`;
+  // Rider 21 wins Supercross, then finishes 20th in each Pro MX moto.
+  // That combined total moves them into the top 20 SMX seeds even though
+  // they are outside the top 20 in the Pro MX standings alone.
+  seedScores.push(seedScore(riderName, "Supercross", 1, "Main Event", rank === 21 ? 1 : 22));
+  const mxPlace = rank === 21 ? 20 : rank;
+  seedScores.push(seedScore(riderName, "Motocross", 18, "Moto 1", mxPlace));
+  seedScores.push(seedScore(riderName, "Motocross", 18, "Moto 2", mxPlace));
+}
+// Add a separate 450 field so the two classes cannot affect one another.
+for (let rank = 1; rank <= 2; rank++) {
+  seedScores.push(seedScore(`450 Seed Rider ${rank}`, "Motocross", 18, "Moto 1", rank, "450"));
+  seedScores.push(seedScore(`450 Seed Rider ${rank}`, "Motocross", 18, "Moto 2", rank, "450"));
+}
+const seedDatabase = { seasonYear: 2026, athletes: [], schedule: [], scores: seedScores };
+const smx250Group = { year: 2026, series: "SMX", division: "250", eventType: "SMX", round: 29, scoringPhase: "Main Event", records: [] };
+const smx450Group = { ...smx250Group, division: "450" };
+const seed250 = api.buildSmxSeedPoints(seedDatabase, smx250Group);
+const seed450 = api.buildSmxSeedPoints(seedDatabase, smx450Group);
+assert.equal(seed250.get("seedrider1"), 25, "250 Pro MX leader remains the top combined-points seed");
+assert.equal(seed250.get("seedrider2"), 22, "second in combined 250 regular-season points receives 22 SMX seed points");
+assert.equal(seed250.get("seedrider21"), 14, "Supercross points combine with Pro MX points to move Rider 21 into the eighth SMX seed");
+assert.equal(seed250.has("seedrider20"), false, "the rider in 20th on combined points falls outside the top 20 after Rider 21's Supercross points are included");
+assert.equal(seed450.get("450seedrider1"), 25, "450 class is seeded independently from its own combined regular-season standings");
+assert.equal(seed450.get("450seedrider2"), 22, "second in 450 combined points receives 22 SMX seed points");
+assert.equal(seed450.has("seedrider1"), false, "250 riders do not enter the 450 seed standings");
 
 assert.equal(api.isPointsRaceGroup({ ...selectedMoto1, year: 2023 }), false, "points display is limited to 2024–2026");
 assert.equal(api.isPointsRaceRecord({ ...mxScore("Out of range", 1, "Moto 1", 1), seasonYear: 2027 }), false);
