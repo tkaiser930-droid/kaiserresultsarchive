@@ -30,10 +30,17 @@ for (let place = 1; place <= 12; place++) {
 }
 assert.equal(api.pointsForRacePlace(1, 2009, "f1"), null, "F1 championship points are enabled from 2010 onward");
 
-const sprintSchedule = [8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0];
+const sprintSchedule2021 = [3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 for (let place = 1; place <= 12; place++) {
-  assert.equal(api.pointsForRacePlace(place, 2021, "f1Sprint"), sprintSchedule[place - 1], `F1 Sprint ${place}th place points`);
+  assert.equal(api.pointsForRacePlace(place, 2021, "f1Sprint"), sprintSchedule2021[place - 1], `F1 2021 Sprint ${place}th place points`);
 }
+assert.equal(api.pointsForRacePlace(1, 2020, "f1Sprint"), null, "F1 Sprint championship points were not awarded before the Sprint format began in 2021");
+const sprintSchedule2022 = [8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0];
+for (let place = 1; place <= 12; place++) {
+  assert.equal(api.pointsForRacePlace(place, 2022, "f1Sprint"), sprintSchedule2022[place - 1], `F1 2022 Sprint ${place}th place points`);
+  assert.equal(api.pointsForRacePlace(place, 2026, "f1Sprint"), sprintSchedule2022[place - 1], `F1 2026 Sprint ${place}th place points`);
+}
+
 
 assert.equal(api.pointsRaceKind({ series: "F1", eventType: "F1", scoringPhase: "Grand Prix" }), "f1");
 assert.equal(api.pointsRaceKind({ series: "F1", eventType: "F1", scoringPhase: "Sprint" }), "f1Sprint");
@@ -55,6 +62,30 @@ const result = (riderName, year, round, phase, place, extras = {}) => ({
   place,
   ...extras
 });
+
+// 2021 used three Sprint Qualifying events with 3–2–1 points, not the
+// expanded 8–1 system used from 2022 onward. All other classified positions
+// in the 2021 Sprint score zero rather than being treated as missing results.
+const historicalSprintDatabase = {
+  seasonYear: 2021,
+  athletes: [],
+  schedule: [],
+  scores: [
+    result("Driver 2021", 2021, 10, "Sprint", 1),
+    result("Driver 2021", 2021, 14, "Sprint", 2),
+    result("Driver 2021", 2021, 19, "Sprint", 3),
+    result("Driver 2022", 2022, 1, "Sprint", 1)
+  ]
+};
+const selected2021Sprint = {
+  year: 2021, series: "F1", division: "F1", eventType: "F1",
+  scoringPhase: "Sprint", round: 19, eventDate: "2021-11-13",
+  records: [result("Driver 2021", 2021, 19, "Sprint", 3)]
+};
+const historicalSprintTotals = api.buildRaceChampionshipTotals(historicalSprintDatabase, selected2021Sprint);
+assert.equal(historicalSprintTotals.get("driver2021"), 6, "2021 Sprint championship total uses 3 + 2 + 1 across the three Sprint events");
+assert.equal(api.pointsRacePointsForRecord(result("2021 Sprint P4", 2021, 10, "Sprint", 4)), 0, "2021 Sprint finishers outside the top three earn zero rather than an undefined score");
+
 
 // Fastest-lap bonus adds one point to eligible top-10 Grand Prix finishers
 // from 2019 through 2024. It never applies to Sprints or outside that period.
@@ -149,4 +180,4 @@ assert.equal(api.pointsRacePointsForRecord(sprintWeekendGrandPrix.records[0]), 2
 const sprintWeekendTotals = api.buildRaceChampionshipTotals(sprintWeekendDatabase, sprintWeekendGrandPrix);
 assert.equal(sprintWeekendTotals.get("driverc"), 33, "Sprint weekend Grand Prix total includes 8 Sprint points plus 25 Grand Prix points");
 
-console.log("Archive F1 Grand Prix, Sprint-weekend session classification, fastest-lap, 2021 Belgian GP half-points and championship-total checks passed.");
+console.log("Archive F1 Grand Prix, historical 2021 Sprint, 2022+ Sprint, Sprint-weekend session classification, fastest-lap, 2021 Belgian GP half-points and championship-total checks passed.");

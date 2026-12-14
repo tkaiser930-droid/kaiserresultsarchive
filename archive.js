@@ -700,6 +700,7 @@ const MXGP_QUALIFYING_RACE_POINTS_BY_PLACE = [null, 10, 9, 8, 7, 6, 5, 4, 3, 2, 
 const MOTOGP_GRAND_PRIX_POINTS_BY_PLACE = [null, 25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 const MOTOGP_SPRINT_POINTS_BY_PLACE = [null, 12, 9, 7, 6, 5, 4, 3, 2, 1];
 const F1_GRAND_PRIX_POINTS_BY_PLACE = [null, 25, 18, 15, 12, 10, 8, 6, 4, 2, 1, ...Array(12).fill(0)];
+const F1_2021_SPRINT_POINTS_BY_PLACE = [null, 3, 2, 1, ...Array(18).fill(0)];
 const F1_SPRINT_POINTS_BY_PLACE = [null, 8, 7, 6, 5, 4, 3, 2, 1, ...Array(14).fill(0)];
 
 function pointsForPlace(value) {
@@ -716,7 +717,10 @@ function pointsScheduleForSeason(yearValue, kind) {
   if (kind === "motogp") return MOTOGP_GRAND_PRIX_POINTS_BY_PLACE;
   if (kind === "motogpSprint") return MOTOGP_SPRINT_POINTS_BY_PLACE;
   if (kind === "f1" && year >= 2010) return F1_GRAND_PRIX_POINTS_BY_PLACE;
-  if (kind === "f1Sprint" && year >= 2010) return F1_SPRINT_POINTS_BY_PLACE;
+  // F1 Sprint points began in 2021 with 3–2–1 for the top three. The 8–1
+  // top-eight schedule was introduced in 2022 and applies from that season on.
+  if (kind === "f1Sprint" && year === 2021) return F1_2021_SPRINT_POINTS_BY_PLACE;
+  if (kind === "f1Sprint" && year >= 2022) return F1_SPRINT_POINTS_BY_PLACE;
   if (kind === "mxgpQualifyingRace" && year >= 2023) return MXGP_QUALIFYING_RACE_POINTS_BY_PLACE;
   if (kind === "tripleCrownSeries" || kind === "mxgp") return TRIPLE_CROWN_MXGP_POINTS_BY_PLACE;
   if (year >= 2024 && year <= 2026) return RACE_POINTS_BY_PLACE;
