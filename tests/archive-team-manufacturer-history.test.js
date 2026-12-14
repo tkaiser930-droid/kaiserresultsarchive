@@ -28,9 +28,10 @@ assert.match(css, /archive-view \.directory-choice/);
 assert.match(css, /archive-directory-filter-grid/);
 // These history pages are about associations only. They must not expose points.
 assert.doesNotMatch(html, /Season Points|Total Points/);
-assert.doesNotMatch(js, /<th>[^<]*points?[^<]*<\/th>/i);
-assert.doesNotMatch(js, /<span>[^<]*points?[^<]*<\/span>/i);
-assert.doesNotMatch(js, /<td[^>]*class="points"/i);
+const historyRenderSource = js.slice(js.indexOf("function historyEntityBannerHTML"), js.indexOf("function switchView"));
+assert.doesNotMatch(historyRenderSource, /<th>[^<]*points?[^<]*<\/th>/i);
+assert.doesNotMatch(historyRenderSource, /<span>[^<]*points?[^<]*<\/span>/i);
+assert.doesNotMatch(historyRenderSource, /<td[^>]*class="archive-supercross-points-cell"/i);
 // Exercise the real historical association aggregator with profile overwrites/removals.
 const start = js.indexOf("const HISTORY_SERIES_ORDER =");
 const end = js.indexOf("function entityHistoryConfig(kind)", start);

@@ -63,15 +63,18 @@ assert.match(client, /state\.activeYear/);
 assert.match(client, /&refresh=1/);
 assert.match(client, /forceReloadAll/);
 assert.match(client, /refreshed from the latest LeagueSave base and overrides/);
-// Public-facing archive tables and profile cards must not expose scoring points.
+// The main Race Results page exposes the requested Supercross points only;
+// athlete history/profile tables continue to use the no-points renderer.
 assert.match(client, /seasonScoreFor\(b\) - seasonScoreFor\(a\)/);
 assert.match(client, /athleteClassScoreIndex\(state\.database\.scores, state\.database\.athletes\)/);
 assert.match(client, /athleteSeasonClassScore\(athlete, selectedSeries, classScoreIndex\)/);
 assert.match(client, /athleteNumberForClass\(athlete, displayClass\)/);
-assert.doesNotMatch(client, /<th>[^<]*points?[^<]*<\/th>/i);
+assert.match(client, /function buildSupercrossChampionshipTotals\(database, selectedGroup\)/);
+assert.match(client, /<th>Points Scored<\/th><th>Championship Points<\/th>/);
+assert.match(client, /raceResultTable\(filtered, null, group.year, supercrossTotals\)/);
+assert.match(client, /raceResultTable\(records, dialog\._archiveAthlete, year\)/);
 assert.doesNotMatch(client, /<span>[^<]*points?[^<]*<\/span>/i);
 assert.doesNotMatch(client, /<h[1-6][^>]*>[^<]*points?[^<]*<\/h[1-6]>/i);
-assert.doesNotMatch(client, /<td[^>]*class="points"/i);
 assert.doesNotMatch(client, /<th>Team at Scoring<\/th>/i);
 assert.doesNotMatch(client, /athlete\.raceTeam \|\| "Race team not listed"/);
 assert.doesNotMatch(html, /Season Points|race team or manufacturer/i);

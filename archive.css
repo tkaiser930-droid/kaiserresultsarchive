@@ -80,3 +80,6 @@ body{background-color:#0c0d12;background-image:linear-gradient(180deg,rgba(7,8,1
   background: transparent !important;
 }
 
+
+/* The historical Supercross classification adds two championship-scoring columns. */
+.archive-race-table table{min-width:1060px}.archive-supercross-points-cell{text-align:center;font-weight:850;font-variant-numeric:tabular-nums;white-space:nowrap}.archive-supercross-championship-points{color:var(--gold)}

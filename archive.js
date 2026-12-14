@@ -652,12 +652,107 @@ function scoreBonusText(record) {
   return asArray(record.bonuses).length ? record.bonuses.map(esc).join(", ") : "—";
 }
 
-function raceResultTable(records, selectedAthlete = null, sourceYear = "") {
+const SUPERCROSS_POINTS_BY_PLACE = [null, 25, 22, 20, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
+
+function supercrossPointsForPlace(value) {
+  const place = Number(value);
+  return Number.isInteger(place) && place >= 1 && place < SUPERCROSS_POINTS_BY_PLACE.length
+    ? SUPERCROSS_POINTS_BY_PLACE[place]
+    : null;
+}
+
+function isSupercrossRaceRecord(record) {
+  const year = Number(record?.seasonYear || 0);
+  if (year < 2024 || year > 2026 || norm(record?.eventType) !== "supercross") return false;
+  const phase = norm(record?.scoringPhase || record?.phase);
+  return !/(heat|qualifying|practice|lcq|lastchance)/.test(phase);
+}
+
+function isSupercrossRaceGroup(group) {
+  return !!group && Number(group.year) >= 2024 && Number(group.year) <= 2026
+    && norm(group.eventType) === "supercross"
+    && !/(heat|qualifying|practice|lcq|lastchance)/.test(norm(group.scoringPhase));
+}
+
+function supercrossRiderKey(record) {
+  // Rider names are present in both current and older score snapshots, while
+  // rider IDs were not consistently retained in every historical season.
+  return norm(record?.riderName || record?.athleteName);
+}
+
+function supercrossRegionKey(record) {
+  const explicit = clean(record?.divisionRegion || record?.riderDivisionRegion || record?.region);
+  if (/^(east|west)$/i.test(explicit)) return norm(explicit);
+  const division = clean(record?.division || record?.riderClass);
+  const marker = division.match(/\b(east|west)\b/i);
+  return marker ? norm(marker[1]) : "";
+}
+
+function supercrossRoundKey(record) {
+  if (clean(record?.round)) return `round:${clean(record.round)}`;
+  if (clean(record?.scheduledEventId)) return `event:${clean(record.scheduledEventId)}`;
+  return `event:${norm(record?.event)}|date:${clean(record?.eventDate)}`;
+}
+
+function supercrossRecordIsThroughSelectedRound(record, selectedGroup) {
+  const recordRound = Number(record?.round);
+  const selectedRound = Number(selectedGroup?.round);
+  if (Number.isFinite(recordRound) && recordRound > 0 && Number.isFinite(selectedRound) && selectedRound > 0) {
+    return recordRound <= selectedRound;
+  }
+  const recordDate = Date.parse(record?.eventDate || "") || 0;
+  const selectedDate = Date.parse(selectedGroup?.eventDate || "") || 0;
+  if (recordDate && selectedDate) return recordDate <= selectedDate;
+  return supercrossRoundKey(record) === supercrossRoundKey(selectedGroup);
+}
+
+function buildSupercrossChampionshipTotals(database, selectedGroup) {
+  if (!isSupercrossRaceGroup(selectedGroup)) return null;
+  const selectedDivision = norm(selectedGroup.division);
+  const selectedRegionsByRider = new Map(asArray(selectedGroup.records).map(record => [
+    supercrossRiderKey(record), supercrossRegionKey(record)
+  ]).filter(([riderKey]) => riderKey));
+  const resultsByRiderAndRound = new Map();
+
+  for (const original of asArray(database?.scores)) {
+    const record = enrichScore(original, database);
+    if (!isSupercrossRaceRecord(record)) continue;
+    if (Number(record.seasonYear || database.seasonYear) !== Number(selectedGroup.year)) continue;
+    if (norm(record.division || record.riderClass) !== selectedDivision) continue;
+    const riderKey = supercrossRiderKey(record);
+    if (selectedRegionsByRider.has(riderKey)) {
+      const selectedRegion = selectedRegionsByRider.get(riderKey);
+      if (selectedRegion && supercrossRegionKey(record) !== selectedRegion) continue;
+    }
+    if (!supercrossRecordIsThroughSelectedRound(record, selectedGroup)) continue;
+
+    const points = supercrossPointsForPlace(record.place);
+    if (!riderKey || points === null) continue;
+    const resultKey = `${riderKey}|${supercrossRoundKey(record)}`;
+    const previous = resultsByRiderAndRound.get(resultKey);
+    // Guard against duplicate saved rows for the same rider and round; a
+    // round contributes once, using its highest valid finishing score.
+    if (previous === undefined || points > previous) resultsByRiderAndRound.set(resultKey, points);
+  }
+
+  const totals = new Map();
+  for (const [resultKey, points] of resultsByRiderAndRound) {
+    const riderKey = resultKey.slice(0, resultKey.indexOf("|"));
+    totals.set(riderKey, (totals.get(riderKey) || 0) + points);
+  }
+  return totals;
+}
+
+function raceResultTable(records, selectedAthlete = null, sourceYear = "", supercrossTotals = null) {
   const rows = records.map(record => {
     const selected = selectedAthlete && ((selectedAthlete.id && String(record.riderId || "") === String(selectedAthlete.id)) || norm(record.riderName) === norm(selectedAthlete.name));
     const nameButton = `<button type="button" class="archive-athlete-link" data-open-athlete="${esc(record.riderId || "")}" data-open-athlete-name="${esc(record.riderName)}" data-open-athlete-class="${esc(record.division || record.riderClass || "")}" data-open-athlete-year="${esc(sourceYear || record.seasonYear || "")}">${numberPlate(record)}<span>${esc(record.riderName || "Unknown athlete")}</span></button>`;
+    const pointsCell = supercrossTotals instanceof Map
+      ? `<td class="archive-supercross-points-cell">${supercrossPointsForPlace(record.place) ?? "—"}</td><td class="archive-supercross-points-cell archive-supercross-championship-points">${supercrossTotals.get(supercrossRiderKey(record)) ?? 0}</td>`
+      : "";
     return `<tr class="${selected ? "is-selected-athlete" : ""}"${selected ? ' aria-current="true"' : ""}>
       <td>${esc(ordinalPlace(record.place))}</td>
+      ${pointsCell}
       <td class="historical-race-color-cell"><span class="archive-team-stripe" style="--historic-team-color:${esc(teamColor(record))}" title="Scoring-time team / manufacturer color"></span></td>
       <td><div class="archive-race-athlete">${nameButton}</div></td>
       <td>${manufacturerBadge(record.manufacturer)}</td>
@@ -665,7 +760,8 @@ function raceResultTable(records, selectedAthlete = null, sourceYear = "") {
       <td>${scoreBonusText(record)}</td>
     </tr>`;
   }).join("");
-  return `<table><thead><tr><th>Position</th><th></th><th>Athlete</th><th>Manufacturer</th><th>Race Team</th><th>Bonuses</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const pointsHeaders = supercrossTotals instanceof Map ? "<th>Points Scored</th><th>Championship Points</th>" : "";
+  return `<table><thead><tr><th>Position</th>${pointsHeaders}<th></th><th>Athlete</th><th>Manufacturer</th><th>Race Team</th><th>Bonuses</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function fillSelect(select, options, placeholder, selected = "") {
@@ -714,7 +810,10 @@ function renderRaceResults() {
   const filtered = query ? group.records.filter(record => `${record.riderName} ${record.riderNumber} ${record.manufacturer} ${record.riderRaceTeam}`.toLowerCase().includes($("raceSearch").value.toLowerCase().trim()) || norm(`${record.riderName} ${record.riderNumber} ${record.manufacturer} ${record.riderRaceTeam}`).includes(query)) : group.records;
   const heading = [group.series, group.division, group.eventType, group.scoringPhase].filter(Boolean).join(" · ");
   $("raceSummary").innerHTML = `<div><div class="race-subtitle">${esc(heading || "Race classification")}</div><h3>${esc(formatEventLabel(group, false))}</h3><div class="race-meta">${esc(group.year)}${group.eventDate ? ` · ${esc(formatDate(group.eventDate))}` : ""}${group.round ? ` · Round ${esc(group.round)}` : ""}</div></div><div class="race-count">${filtered.length.toLocaleString()} of ${group.records.length.toLocaleString()} classified athletes</div>`;
-  target.innerHTML = filtered.length ? raceResultTable(filtered, null, group.year) : "";
+  const supercrossTotals = isSupercrossRaceGroup(group)
+    ? buildSupercrossChampionshipTotals(state.database, group)
+    : null;
+  target.innerHTML = filtered.length ? raceResultTable(filtered, null, group.year, supercrossTotals) : "";
   empty.hidden = filtered.length > 0;
   if (!filtered.length) empty.textContent = "No athletes match this search in the selected session.";
 }
