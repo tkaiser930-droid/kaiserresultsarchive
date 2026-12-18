@@ -57,6 +57,8 @@ const RACE_TEAM_BRANDS={
  "Monster Energy Yamaha Star Racing":{"color":"#003399","accent":"#003399","number":"#003399","image":"assets/logos/race-teams/monster-energy-yamaha-star-racing.webp","fit":"wide"},
  "Champion Tool Storage KMR KTM":{"color":"#FF6600","accent":"#FF6600","number":"#FF6600","image":"assets/logos/race-teams/champion-tool-storage-kmr-ktm.png","fit":"square"},
  "Monster Energy CDR Yamaha":{"color":"#003399","accent":"#003399","number":"#003399","image":"assets/logos/race-teams/monster-energy-cdr-yamaha.png","fit":"square"},
+ "Honda HRC Progressive":{"color":"#E60012","accent":"#E60012","number":"#E60012","image":"assets/logos/race-teams/honda-hrc-progressive-logo.png","fit":"wide"},
+ "ClubMX Yamaha":{"color":"#003399","accent":"#003399","number":"#003399","image":"assets/logos/race-teams/clubmx-yamaha-logo.png","fit":"wide"},
  "Renault":{"color":"#F6D500","accent":"#F6D500","number":"#F6D500","image":"assets/logos/race-teams/renault-f1-team-2019.svg","fit":"wide"},
  "Kick Sauber":{"color":"#39FF14","accent":"#39FF14","number":"#39FF14","ink":"#0B0D0D","image":"assets/logos/race-teams/kick-sauber.svg","fit":"square"},
  "AlphaTauri":{"color":"#737B84","accent":"#737B84","number":"#737B84","image":"assets/logos/race-teams/scuderia-alphatauri-user.svg","fit":"square"},
