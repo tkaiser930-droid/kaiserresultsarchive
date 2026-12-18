@@ -55,6 +55,8 @@ const MANUFACTURER_PURPLE="#8E67F2";
 const RACE_TEAM_BRANDS={
  "Bud Racing Kawasaki":{"color":"#006B3F","accent":"#006B3F","number":"#006B3F","image":"assets/logos/race-teams/bud-racing-kawasaki.webp","fit":"wide"},
  "Monster Energy Yamaha Star Racing":{"color":"#003399","accent":"#003399","number":"#003399","image":"assets/logos/race-teams/monster-energy-yamaha-star-racing.webp","fit":"wide"},
+ "Champion Tool Storage KMR KTM":{"color":"#FF6600","accent":"#FF6600","number":"#FF6600","image":"assets/logos/race-teams/champion-tool-storage-kmr-ktm.png","fit":"square"},
+ "Monster Energy CDR Yamaha":{"color":"#003399","accent":"#003399","number":"#003399","image":"assets/logos/race-teams/monster-energy-cdr-yamaha.png","fit":"square"},
  "Renault":{"color":"#F6D500","accent":"#F6D500","number":"#F6D500","image":"assets/logos/race-teams/renault-f1-team-2019.svg","fit":"wide"},
  "Kick Sauber":{"color":"#39FF14","accent":"#39FF14","number":"#39FF14","ink":"#0B0D0D","image":"assets/logos/race-teams/kick-sauber.svg","fit":"square"},
  "AlphaTauri":{"color":"#737B84","accent":"#737B84","number":"#737B84","image":"assets/logos/race-teams/scuderia-alphatauri-user.svg","fit":"square"},
@@ -88,6 +90,7 @@ function raceTeamBrand(value){
  if(!lookup)return null;
  const aliases={
   monsterEnergyYamahaStarRacing:"Monster Energy Yamaha Star Racing",starRacingYamaha:"Monster Energy Yamaha Star Racing",monsterEnergyStarRacingYamaha:"Monster Energy Yamaha Star Racing",
+  championToolStorageGeeboKMRKTM:"Champion Tool Storage KMR KTM",championToolStorageKMRKTMRacing:"Champion Tool Storage KMR KTM",
   lcrhondacastrol:"Castrol Honda LCR",hondalcrcastrol:"Castrol Honda LCR",hondalcr:"Castrol Honda LCR",gresiniracingmotogp:"BK8 Gresini Racing MotoGP",
   oracleRedBullRacing:"Red Bull Racing",visaCashAppRacingBulls:"Racing Bulls",visaCashAppRB:"Racing Bulls",
   mercedesAMGPetronasF1Team:"Mercedes AMG Petronas",kickSauber:"Kick Sauber",stakeF1TeamKickSauber:"Kick Sauber",stakeKickSauber:"Kick Sauber",kickSauberF1Team:"Kick Sauber",
