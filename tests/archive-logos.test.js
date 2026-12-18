@@ -10,6 +10,18 @@ const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 
 assert.match(js, /const BRAND\s*=\s*\{/);
 assert.match(js, /const RACE_TEAM_BRANDS\s*=\s*\{/);
+assert.match(js, /"Bud Racing Kawasaki":\{"color":"#006B3F","accent":"#006B3F","number":"#006B3F","image":"assets\/logos\/race-teams\/bud-racing-kawasaki\.webp","fit":"wide"\}/, "Bud Racing Kawasaki must use its supplied local team logo");
+const budRacingAsset = fs.readFileSync(path.join(root, "assets/logos/race-teams/bud-racing-kawasaki.webp"));
+assert.equal(budRacingAsset.subarray(0, 4).toString("ascii"), "RIFF", "Bud Racing Kawasaki asset must be a valid WebP");
+assert.equal(budRacingAsset.subarray(8, 12).toString("ascii"), "WEBP", "Bud Racing Kawasaki asset must use WebP format");
+assert.equal(budRacingAsset.length, 16250, "Bud Racing Kawasaki asset must be bundled without modification");
+assert.match(js, /"Monster Energy Yamaha Star Racing":\{"color":"#003399","accent":"#003399","number":"#003399","image":"assets\/logos\/race-teams\/monster-energy-yamaha-star-racing\.webp","fit":"wide"\}/, "Monster Energy Yamaha Star Racing must use its supplied local team logo");
+assert.match(js, /starRacingYamaha:"Monster Energy Yamaha Star Racing"/);
+assert.match(js, /monsterEnergyStarRacingYamaha:"Monster Energy Yamaha Star Racing"/);
+const starRacingAsset = fs.readFileSync(path.join(root, "assets/logos/race-teams/monster-energy-yamaha-star-racing.webp"));
+assert.equal(starRacingAsset.subarray(0, 4).toString("ascii"), "RIFF", "Star Racing asset must be a valid WebP");
+assert.equal(starRacingAsset.subarray(8, 12).toString("ascii"), "WEBP", "Star Racing asset must use WebP format");
+assert.equal(starRacingAsset.length, 22358, "Star Racing logo must be bundled without modification");
 assert.match(js, /function brandImageSource\(value\)/);
 // Alpine uses the exact user-supplied BWT Alpine logo asset for both the
 // manufacturer and race-team identity, retaining the original wide fit.
@@ -105,6 +117,7 @@ for (const asset of [
   "assets/logos/williams-w.svg",
   "assets/logos/alpine-bwt-2025.webp",
   "assets/logos/triumph-logo.png",
+  "assets/logos/race-teams/monster-energy-yamaha-star-racing.webp",
   "assets/logos/race-teams/aston-martin.svg",
   "assets/logos/race-teams/scuderia-alphatauri-user.svg",
   "assets/logos/race-teams/cadillac-f1-team-2025.svg",
