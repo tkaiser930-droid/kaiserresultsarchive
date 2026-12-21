@@ -1529,9 +1529,13 @@ function buildRaceChampionshipTotals(database, selectedGroup) {
   const kind = pointsRaceKind(selectedGroup);
   const selectedDivision = norm(selectedGroup.division);
   const selectedSeries = norm(selectedGroup.series);
-  const selectedRegionsByRider = kind === "supercross" ? new Map(asArray(selectedGroup.records).map(record => [
-    pointsRaceRiderKey(record), supercrossRegionKey(record)
-  ]).filter(([riderKey]) => riderKey)) : new Map();
+  // Coast assignment is a 250 Supercross-only rule. 450 riders race one
+  // championship across every SX round, even when the event metadata itself
+  // carries an East or West label. Build regional filters only from 250 rows.
+  const selectedRegionsByRider = kind === "supercross" ? new Map(asArray(selectedGroup.records)
+    .filter(isSupercross250Record)
+    .map(record => [pointsRaceRiderKey(record), supercrossRegionKey(record)])
+    .filter(([riderKey]) => riderKey)) : new Map();
   const resultsByRiderAndSession = new Map();
   // SMX is a fresh championship: begin with seed points based on combined
   // Supercross + Pro Motocross regular-season standings, then add only SMX
@@ -1553,7 +1557,7 @@ function buildRaceChampionshipTotals(database, selectedGroup) {
     if (!samePointsChampionshipKind(recordKind, kind)) continue;
 
     const riderKey = pointsRaceRiderKey(record);
-    if (kind === "supercross" && selectedRegionsByRider.has(riderKey)) {
+    if (kind === "supercross" && isSupercross250Record(record) && selectedRegionsByRider.has(riderKey)) {
       const selectedRegion = selectedRegionsByRider.get(riderKey);
       if (selectedRegion && supercrossRegionKey(record) !== selectedRegion) continue;
     }
@@ -1708,6 +1712,41 @@ function renderChampionshipFilters() {
   fillSelect($("championshipDivision"), divisions.map(value => ({ value, label: value })), "All classes", $("championshipDivision").value);
 }
 
+// Archived championship standings derive plate status from the completed
+// season's championship table, not from whichever result snapshot happens to
+// be newest for that rider. Keep the live/current season on its existing
+// scoring-time behavior.
+function championshipStandingsPlateRecord(record, row, isCurrentSeason) {
+  if (!record || isCurrentSeason) return record;
+  const series = norm(row?.series);
+  if (!['supercross', 'motocross', 'smx'].includes(series)) return record;
+
+  const isLeader = Number(row?.place) === 1;
+  const wasReigningSmxChampion = record.riderSMXChampionAtScoring === true;
+  const displayRecord = {
+    ...record,
+    // Stored colors can describe a mid-season points-leader snapshot. Let the
+    // archived championship rules below determine the standings-table plate.
+    riderNumberPlateBackgroundAtScoring: '',
+    riderNumberPlateInkAtScoring: '',
+    riderPointsLeaderAtScoring: false,
+    riderSMXChampionAtScoring: false
+  };
+
+  if (series === 'smx') {
+    // The winner of the archived SMX playoff championship is the SMX champion.
+    displayRecord.series = 'SMX';
+    displayRecord.riderSMXChampionAtScoring = isLeader;
+  } else {
+    // In Supercross and Motocross, only the championship points leader gets
+    // red. A defending SMX champion keeps purple/gold unless they lead points.
+    displayRecord.riderPointsLeaderAtScoring = isLeader;
+    displayRecord.riderSMXChampionAtScoring = !isLeader && wasReigningSmxChampion;
+    if (displayRecord.riderSMXChampionAtScoring) displayRecord.series = 'SMX';
+  }
+  return displayRecord;
+}
+
 function renderChampionships() {
   if (!state.database) return;
   const year = Number($("championshipSeason").value || state.selectedYear);
@@ -1789,7 +1828,8 @@ function renderChampionships() {
   $("championshipSummary").innerHTML = `<div><h3>${esc(year)} Championship Standings</h3><div class="race-meta">${current ? "Current season · updates as LeagueSave results are recorded" : "Completed historical season"}</div></div><span class="race-count">${standings.length.toLocaleString()} classified standings</span>`;
   $("championshipTable").innerHTML = standings.length ? `<table><thead><tr><th>Position</th><th>Points</th><th></th><th>Athlete</th><th>Manufacturer</th><th>Race Team</th><th>Series</th><th>Class / Division</th></tr></thead><tbody>${standings.map(row => {
     const record = row.record;
-    const nameButton = `<button type="button" class="archive-athlete-link" data-open-athlete="${esc(record.riderId || "")}" data-open-athlete-name="${esc(record.riderName)}" data-open-athlete-class="${esc(record.division || record.riderClass || "")}" data-open-athlete-year="${year}">${numberPlate(record)}<span>${esc(record.riderName || "Unknown athlete")}</span></button>`;
+    const plateRecord = championshipStandingsPlateRecord(record, row, current);
+    const nameButton = `<button type="button" class="archive-athlete-link" data-open-athlete="${esc(record.riderId || "")}" data-open-athlete-name="${esc(record.riderName)}" data-open-athlete-class="${esc(record.division || record.riderClass || "")}" data-open-athlete-year="${year}">${numberPlate(plateRecord)}<span>${esc(record.riderName || "Unknown athlete")}</span></button>`;
     return `<tr><td>${ordinalPlace(row.place)}</td><td class="archive-supercross-championship-points">${row.points}</td><td class="historical-race-color-cell"><span class="archive-team-stripe" style="--historic-team-color:${esc(teamColor(record))}"></span></td><td><div class="archive-race-athlete">${nameButton}</div></td><td>${manufacturerBadge(record.manufacturer)}</td><td>${esc(record.riderRaceTeam || "—")}</td><td>${esc(row.series)}</td><td>${esc(row.division)}</td></tr>`;
   }).join("")}</tbody></table>` : "";
   $("championshipEmpty").hidden = standings.length > 0;

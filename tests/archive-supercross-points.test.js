@@ -142,6 +142,34 @@ const regionalTotals = api.buildSupercrossChampionshipTotals(regionalDatabase, r
 assert.equal(regionalTotals.get("eastrider"), 47);
 assert.equal(regionalTotals.get("westrider"), 45);
 
+// 450 Supercross is one championship across all rounds. Event coast metadata
+// must never reset or filter a 450 rider's cumulative points.
+const sx450Score = (riderName, round, place, coast) => score(riderName, round, place, {
+  division: "450",
+  divisionRegion: coast,
+  eventName: `${coast} Supercross Round ${round}`
+});
+const sx450CrossCoastDatabase = {
+  seasonYear: 2026, athletes: [], schedule: [], scores: [
+    sx450Score("450 Cross-Coast Rider", 1, 1, "East"),
+    sx450Score("450 Cross-Coast Rider", 2, 2, "West"),
+    sx450Score("450 East Rider", 1, 2, "East"),
+    sx450Score("450 East Rider", 2, 3, "West")
+  ]
+};
+const sx450WestRound = {
+  ...selectedGroup,
+  division: "450",
+  round: 2,
+  records: [
+    sx450Score("450 Cross-Coast Rider", 2, 2, "West"),
+    sx450Score("450 East Rider", 2, 3, "West")
+  ]
+};
+const sx450CrossCoastTotals = api.buildRaceChampionshipTotals(sx450CrossCoastDatabase, sx450WestRound);
+assert.equal(sx450CrossCoastTotals.get("450crosscoastrider"), 47, "450 points include both East and West rounds in one cumulative championship");
+assert.equal(sx450CrossCoastTotals.get("450eastrider"), 42, "450 East points are not reset when the rider also scores at a West round");
+
 // The Championships tab separates 250 East and 250 West by the rider's
 // assigned coast. Shared Showdown points go to that rider's own coast only.
 const regionalChampionshipScore = (riderName, round, place, divisionRegion, extras = {}) => score(
