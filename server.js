@@ -44,13 +44,25 @@ const RESPONSE_TIMEOUT_MS = Math.max(5000, Math.min(60000, Number(process.env.GI
 const API_MAX_ATTEMPTS = Math.max(1, Math.min(5, Number(process.env.GITHUB_API_MAX_ATTEMPTS || 4)));
 
 function send(res, status, payload, extraHeaders = {}) {
-  res.writeHead(status, {
+  const body = Buffer.from(JSON.stringify(payload));
+  const acceptEncoding = String(res.req?.headers?.["accept-encoding"] || "");
+  const gzipEntry = acceptEncoding.split(",").map(value => value.trim()).find(value => /^gzip(?:\s*;|$)/i.test(value));
+  const gzipAllowed = gzipEntry && !/\bq=0(?:\.0*)?\b/i.test(gzipEntry);
+  const shouldCompress = status !== 204 && body.length >= 1024 && gzipAllowed;
+  const responseBody = shouldCompress
+    ? zlib.gzipSync(body, { level: zlib.constants.Z_BEST_SPEED })
+    : body;
+  const headers = {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    "Vary": "Accept-Encoding",
     ...extraHeaders
-  });
-  res.end(JSON.stringify(payload));
+  };
+  if (shouldCompress) headers["Content-Encoding"] = "gzip";
+  headers["Content-Length"] = responseBody.length;
+  res.writeHead(status, headers);
+  res.end(responseBody);
 }
 
 function validConfig() {

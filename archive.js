@@ -201,29 +201,110 @@ function scoreGroupKey(record) {
   return [record.seasonYear, record.series, record.division || record.riderClass, record.event, record.round, record.scoringPhase, record.recordedAt].map(clean).join("|");
 }
 
-function resolveScheduledEvent(record, schedule) {
+const databaseLookupCache = new WeakMap();
+const groupedScoreCache = new WeakMap();
+
+function addLookup(map, key, value) {
+  if (!key) return;
+  if (!map.has(key)) map.set(key, []);
+  map.get(key).push(value);
+}
+
+function databaseLookups(database) {
+  if (!database || typeof database !== "object") return {
+    schedule: [], scheduleById: new Map(), scheduleBySeries: new Map(),
+    scheduleBySeriesRound: new Map(), scheduleBySeriesName: new Map(),
+    athletes: [], athleteById: new Map(), athleteByName: new Map(), enrichedScores: new WeakMap(),
+    scoresByYearDivision: new Map()
+  };
+  const cached = databaseLookupCache.get(database);
+  if (cached) return cached;
+
+  const schedule = asArray(database.schedule);
+  const scheduleById = new Map();
+  const scheduleBySeries = new Map();
+  const scheduleBySeriesRound = new Map();
+  const scheduleBySeriesName = new Map();
+  for (const item of schedule) {
+    const id = String(item.id || "");
+    if (id && !scheduleById.has(id)) scheduleById.set(id, item);
+    const series = norm(item.series);
+    if (!series) continue;
+    addLookup(scheduleBySeries, series, item);
+    addLookup(scheduleBySeriesRound, `${series}|${clean(item.round)}`, item);
+    addLookup(scheduleBySeriesName, `${series}|${norm(item.name)}`, item);
+  }
+
+  const athletes = asArray(database.athletes);
+  const athleteById = new Map();
+  const athleteByName = new Map();
+  athletes.forEach((item, index) => {
+    const id = String(item.id || "");
+    const name = norm(item.name);
+    if (id && !athleteById.has(id)) athleteById.set(id, { item, index });
+    if (name && !athleteByName.has(name)) athleteByName.set(name, { item, index });
+  });
+
+  const scoresByYearDivision = new Map();
+  for (const score of asArray(database.scores)) {
+    const year = Number(score.seasonYear || database.seasonYear);
+    const division = norm(score.division || score.riderClass);
+    addLookup(scoresByYearDivision, `${year}|${division}`, score);
+  }
+
+  const indexes = {
+    schedule, scheduleById, scheduleBySeries, scheduleBySeriesRound, scheduleBySeriesName,
+    athletes, athleteById, athleteByName, enrichedScores: new WeakMap(), scoresByYearDivision
+  };
+  databaseLookupCache.set(database, indexes);
+  return indexes;
+}
+
+function resolveScheduledEvent(record, scheduleOrIndexes) {
+  const indexes = Array.isArray(scheduleOrIndexes) ? null : scheduleOrIndexes;
+  const schedule = indexes ? indexes.schedule : asArray(scheduleOrIndexes);
   const scheduledId = clean(record.scheduledEventId);
   if (scheduledId) {
-    const exact = schedule.find(item => String(item.id || "") === scheduledId);
+    const exact = indexes ? indexes.scheduleById.get(scheduledId) : schedule.find(item => String(item.id || "") === scheduledId);
     if (exact) return exact;
   }
-  const sameSeries = schedule.filter(item => !record.series || norm(item.series) === norm(record.series));
+
+  const series = norm(record.series);
+  const sameSeries = indexes && series
+    ? (indexes.scheduleBySeries.get(series) || [])
+    : schedule.filter(item => !record.series || norm(item.series) === series);
   const round = clean(record.round);
   const event = norm(record.event);
-  const sameRound = round ? sameSeries.filter(item => clean(item.round) === round) : sameSeries;
+  const sameRound = round
+    ? (indexes && series
+      ? (indexes.scheduleBySeriesRound.get(`${series}|${round}`) || [])
+      : sameSeries.filter(item => clean(item.round) === round))
+    : sameSeries;
   const roundAndName = event ? sameRound.filter(item => norm(item.name) === event) : [];
   if (roundAndName.length === 1) return roundAndName[0];
   if (sameRound.length === 1) return sameRound[0];
-  const sameName = event ? sameSeries.filter(item => norm(item.name) === event) : [];
+  const sameName = event
+    ? (indexes && series
+      ? (indexes.scheduleBySeriesName.get(`${series}|${event}`) || [])
+      : sameSeries.filter(item => norm(item.name) === event))
+    : [];
   return sameName.length === 1 ? sameName[0] : null;
 }
 
 function enrichScore(record, database) {
-  const scheduled = resolveScheduledEvent(record, asArray(database?.schedule));
-  const rider = asArray(database?.athletes).find(item =>
-    (record.riderId && String(item.id || "") === String(record.riderId)) ||
-    (record.riderName && norm(item.name) === norm(record.riderName))
-  );
+  const indexes = databaseLookups(database);
+  const cached = record && typeof record === "object" ? indexes.enrichedScores.get(record) : null;
+  if (cached) return cached;
+  const scheduled = resolveScheduledEvent(record, indexes);
+  const riderId = String(record.riderId || "");
+  const riderName = norm(record.riderName);
+  const byId = riderId ? indexes.athleteById.get(riderId) : null;
+  const byName = riderName ? indexes.athleteByName.get(riderName) : null;
+  // Preserve Array.find's original first-match behavior when either the ID or
+  // name matched a profile row; the lowest source-array index wins.
+  const rider = byId && byName
+    ? (byId.index <= byName.index ? byId.item : byName.item)
+    : (byId?.item || byName?.item);
   let phase = clean(record.scoringPhase || record.phase);
   if (norm(record.series) === "triplecrownseries" || norm(record.series) === "tcs") {
     if (["race1", "moto1"].includes(norm(phase))) phase = "Moto 1";
@@ -239,7 +320,7 @@ function enrichScore(record, database) {
     : hasLegacyRaceTeam
       ? record.raceTeam
       : (rider?.raceTeam ?? rider?.riderRaceTeam);
-  return {
+  const enriched = {
     ...record,
     event: clean(record.event || scheduled?.name),
     eventDate: clean(scheduled?.date || record.eventDate),
@@ -253,9 +334,20 @@ function enrichScore(record, database) {
     nationality: clean(record.nationality || rider?.nationality),
     teamName: clean(record.teamName || "Unrostered / Free Agent")
   };
+  if (record && typeof record === "object") indexes.enrichedScores.set(record, enriched);
+  return enriched;
+}
+
+function databaseScoresForYearDivision(database, year, division) {
+  const indexes = databaseLookups(database);
+  return indexes.scoresByYearDivision.get(`${Number(year)}|${norm(division)}`) || [];
 }
 
 function groupScores(database) {
+  if (database && typeof database === "object") {
+    const cached = groupedScoreCache.get(database);
+    if (cached) return cached;
+  }
   const groups = new Map();
   for (const original of database.scores) {
     const record = enrichScore(original, database);
@@ -282,7 +374,9 @@ function groupScores(database) {
     if (!group.scoringPhase && record.scoringPhase) group.scoringPhase = record.scoringPhase;
     if (!group.eventType && record.eventType) group.eventType = record.eventType;
   }
-  return [...groups.values()].map(group => ({ ...group, records: group.records.slice().sort((a, b) => Number(a.place || 999) - Number(b.place || 999)) })).sort(compareGroups);
+  const result = [...groups.values()].map(group => ({ ...group, records: group.records.slice().sort((a, b) => Number(a.place || 999) - Number(b.place || 999)) })).sort(compareGroups);
+  if (database && typeof database === "object") groupedScoreCache.set(database, result);
+  return result;
 }
 
 function formatEventLabel(record, includePhase = true) {
@@ -1057,7 +1151,7 @@ function buildSmxSeedPoints(database, selectedGroup) {
   // Supercross and Pro Motocross are separate championships: SX points do
   // not carry into MX standings. For SMX seeding only, combine both completed
   // regular-season point totals, ranking the 250 and 450 classes separately.
-  for (const original of asArray(database?.scores)) {
+  for (const original of databaseScoresForYearDivision(database, seasonYear, selectedDivision)) {
     const record = enrichScore(original, database);
     if (!isPointsRaceRecord(record)) continue;
     const recordKind = pointsRaceKind(record.eventType);
@@ -1122,7 +1216,7 @@ function buildRaceChampionshipTotals(database, selectedGroup) {
   // playoff round points. Neither regular-season series carries its raw total.
   const totals = kind === "smx" ? buildSmxSeedPoints(database, selectedGroup) : new Map();
 
-  for (const original of asArray(database?.scores)) {
+  for (const original of databaseScoresForYearDivision(database, selectedGroup.year, selectedDivision)) {
     const record = enrichScore(original, database);
     if (!isPointsRaceRecord(record)) continue;
     if (Number(record.seasonYear || database.seasonYear) !== Number(selectedGroup.year)) continue;
@@ -1223,13 +1317,10 @@ function championshipDivisionLabel(record) {
 function renderChampionshipFilters() {
   if (!state.database) return;
   const season = Number($("championshipSeason").value || state.selectedYear);
-  const valid = asArray(state.database.scores).map(record => enrichScore(record, state.database))
+  const valid = state.groups.flatMap(group => group.records)
     .filter(record => isPointsRaceRecord(record) && Number(record.seasonYear || state.database.seasonYear) === season);
-  const series = [...new Set(valid.map(championshipSeriesLabel))].sort((a, b) => {
-    const ai = seriesOrder.findIndex(value => norm(value) === norm(a));
-    const bi = seriesOrder.findIndex(value => norm(value) === norm(b));
-    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.localeCompare(b);
-  });
+  const series = [...new Set(valid.map(championshipSeriesLabel))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
   const selectedSeries = $("championshipSeries").value;
   fillSelect($("championshipSeries"), series.map(value => ({ value, label: value })), "All series", selectedSeries);
   const selected = $("championshipSeries").value;
@@ -1243,7 +1334,7 @@ function renderChampionships() {
   const year = Number($("championshipSeason").value || state.selectedYear);
   const seriesFilter = $("championshipSeries").value;
   const divisionFilter = $("championshipDivision").value;
-  const groups = groupScores(state.database).filter(group => group.year === year && isPointsRaceGroup(group)
+  const groups = state.groups.filter(group => group.year === year && isPointsRaceGroup(group)
     && (!seriesFilter || norm(championshipSeriesLabel(group)) === norm(seriesFilter))
     && (!divisionFilter || norm(championshipDivisionLabel(group)) === norm(divisionFilter)));
   const championshipGroups = new Map();
@@ -1253,18 +1344,24 @@ function renderChampionships() {
     const current = championshipGroups.get(key);
     if (!current || compareGroups(group, current) < 0) championshipGroups.set(key, group);
   }
+  const latestByChampionship = new Map();
+  for (const candidate of groups) {
+    const championshipKey = `${norm(championshipSeriesLabel(candidate))}|${norm(championshipDivisionLabel(candidate))}`;
+    if (!latestByChampionship.has(championshipKey)) latestByChampionship.set(championshipKey, new Map());
+    const latestByRider = latestByChampionship.get(championshipKey);
+    for (const record of candidate.records) {
+      const key = pointsRaceRiderKey(record);
+      const prior = latestByRider.get(key);
+      if (!prior || compareGroups(candidate, prior.group) < 0) latestByRider.set(key, { record, group: candidate });
+    }
+  }
+
   const standings = [];
   for (const group of championshipGroups.values()) {
     const totals = buildRaceChampionshipTotals(state.database, group);
     if (!(totals instanceof Map)) continue;
-    const latestByRider = new Map();
-    for (const candidate of groups.filter(item => norm(championshipSeriesLabel(item)) === norm(championshipSeriesLabel(group)) && norm(championshipDivisionLabel(item)) === norm(championshipDivisionLabel(group)))) {
-      for (const record of candidate.records) {
-        const key = pointsRaceRiderKey(record);
-        const prior = latestByRider.get(key);
-        if (!prior || compareGroups(candidate, prior.group) < 0) latestByRider.set(key, { record, group: candidate });
-      }
-    }
+    const championshipKey = `${norm(championshipSeriesLabel(group))}|${norm(championshipDivisionLabel(group))}`;
+    const latestByRider = latestByChampionship.get(championshipKey) || new Map();
     const rows = [...totals.entries()].map(([key, points]) => ({ key, points: Number(points) || 0, record: latestByRider.get(key)?.record }))
       .filter(row => row.record)
       .sort((a, b) => b.points - a.points || a.key.localeCompare(b.key));
@@ -1282,11 +1379,14 @@ function renderChampionships() {
   $("championshipEmpty").hidden = standings.length > 0;
 }
 
-function fillSelect(select, options, placeholder, selected = "") {
+function fillSelect(select, options, placeholder, selected = "", alphabetical = true) {
   const current = String(selected || "");
+  const ordered = alphabetical
+    ? options.slice().sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { numeric: true, sensitivity: "base" }))
+    : options;
   select.replaceChildren();
   if (placeholder) select.add(new Option(placeholder, ""));
-  for (const item of options) select.add(new Option(item.label, item.value));
+  for (const item of ordered) select.add(new Option(item.label, item.value));
   if ([...select.options].some(option => option.value === current)) select.value = current;
 }
 
@@ -1308,7 +1408,7 @@ function renderRaceFilters(keepEvent = true) {
   fillSelect($("raceDivision"), divisions.map(value => ({ value, label: value })), "All classes", oldDivision);
   const selectedDivision = $("raceDivision").value;
   const visible = state.groups.filter(group => (!selectedSeries || norm(group.series) === norm(selectedSeries)) && (!selectedDivision || norm(group.division) === norm(selectedDivision)));
-  fillSelect($("raceEvent"), visible.map(group => ({ value: group.key, label: `${formatEventLabel(group)} · ${group.records.length} results${group.eventDate ? ` · ${formatDate(group.eventDate)}` : ""}` })), "Choose a scored session", oldEvent);
+  fillSelect($("raceEvent"), visible.map(group => ({ value: group.key, label: `${formatEventLabel(group)} · ${group.records.length} results${group.eventDate ? ` · ${formatDate(group.eventDate)}` : ""}` })), "Choose a scored session", oldEvent, false);
   if (!$("raceEvent").value && visible.length) $("raceEvent").value = visible[0].key;
   renderRaceResults();
 }
@@ -1479,7 +1579,7 @@ function athleteSeasonClassScore(athlete, selectedClass, index) {
 }
 
 function initAthleteFilters() {
-  fillSelect($("athleteSeason"), seasonYears().map(year => ({ value: String(year), label: String(year) })), "");
+  fillSelect($("athleteSeason"), seasonYears().map(year => ({ value: String(year), label: String(year) })), "", "", false);
   $("athleteSeason").value = String(state.selectedYear || state.activeYear);
   renderAthleteSeriesFilter();
   renderAthletes();
@@ -2108,7 +2208,7 @@ function populateEntityHistoryFilters(kind) {
   const series = historySortSeries([...new Set(groups.flatMap(group => group.series))]);
   fillSelect(seriesSelect, series.map(value => ({ value, label: value })), "All series", selectedSeries);
   const years = [...new Set(groups.flatMap(group => group.seasons))].sort((a, b) => b - a);
-  fillSelect(seasonSelect, years.map(year => ({ value: String(year), label: String(year) })), "All seasons", selectedSeason);
+  fillSelect(seasonSelect, years.map(year => ({ value: String(year), label: String(year) })), "All seasons", selectedSeason, false);
 }
 function renderEntityHistory(kind) {
   if (!state.entityHistory) return;
@@ -2198,7 +2298,7 @@ function bindEntityHistoryPage(kind) {
   $(config.back)?.addEventListener("click", () => { $(config.entity).value = ""; renderEntityHistory(kind); });
 }
 
-async function changeRaceSeason(year, force = false) {
+async function changeRaceSeason(year, force = false, renderOtherViews = true) {
   setStatus(`Loading ${year} season from LeagueSave…`, "loading");
   const database = await loadSeason(year, force);
   state.database = database;
@@ -2208,10 +2308,12 @@ async function changeRaceSeason(year, force = false) {
   $("raceSeason").value = String(year);
   $("athleteSeason").value = String(year);
   if ($("championshipSeason") && !$("championshipSeason").value) $("championshipSeason").value = String(year);
-  renderMetrics(database);
-  renderRaceFilters(false);
-  renderAthleteSeriesFilter();
-  renderAthletes();
+  if (renderOtherViews) {
+    renderMetrics(database);
+    renderRaceFilters(false);
+    renderAthleteSeriesFilter();
+    renderAthletes();
+  }
   const diagnostics = database.sourceDiagnostics;
   if (diagnostics?.reader) {
     setStatus(`Connected · ${year} loaded using the Fantasy SMX season reader`, "connected");
@@ -2226,9 +2328,9 @@ async function initializeArchive() {
     const years = seasonYears();
     if (!years.length) throw new Error("The LeagueSave season index does not contain any saved seasons.");
     const options = years.map(year => ({ value: String(year), label: `${year}${year === state.activeYear ? " · Current" : ""}` }));
-    fillSelect($("raceSeason"), options, "");
-    fillSelect($("athleteSeason"), options, "");
-    fillSelect($("championshipSeason"), options, "", String(state.activeYear));
+    fillSelect($("raceSeason"), options, "", "", false);
+    fillSelect($("athleteSeason"), options, "", "", false);
+    fillSelect($("championshipSeason"), options, "", String(state.activeYear), false);
     let defaultYear = years.includes(state.activeYear) ? state.activeYear : years[0];
     let database = await loadSeason(defaultYear);
     // A current season can exist before the first scoring session has been recorded.
@@ -2262,12 +2364,16 @@ async function switchView(view) {
   if (state.activeView === "championships") {
     if (!$("championshipSeason").value) $("championshipSeason").value = String(state.selectedYear);
     const year = Number($("championshipSeason").value);
-    if (!state.database || state.selectedYear !== year) await changeRaceSeason(year);
+    if (!state.database || state.selectedYear !== year) await changeRaceSeason(year, false, false);
     renderChampionshipFilters();
     renderChampionships();
   }
+  if (state.activeView === "races") {
+    if (state.database) { renderMetrics(state.database); renderRaceFilters(false); }
+  }
   if (state.activeView === "athletes") {
     if (!state.database) return;
+    renderMetrics(state.database);
     $("athleteSeason").value = String(state.selectedYear);
     renderAthleteSeriesFilter();
     renderAthletes();
@@ -2298,7 +2404,7 @@ function bindEvents() {
   });
   $("athleteSeries").addEventListener("change", renderAthletes);
   $("championshipSeason").addEventListener("change", async () => {
-    try { await changeRaceSeason(Number($("championshipSeason").value)); renderChampionshipFilters(); renderChampionships(); }
+    try { await changeRaceSeason(Number($("championshipSeason").value), false, false); renderChampionshipFilters(); renderChampionships(); }
     catch (error) { setStatus(error.message, "error"); }
   });
   $("championshipSeries").addEventListener("change", () => { renderChampionshipFilters(); renderChampionships(); });
@@ -2316,9 +2422,9 @@ function bindEvents() {
       state.entityHistory = null;
       state.entityHistoryPromise = null;
       const options = seasonYears().map(year => ({ value: String(year), label: `${year}${year === state.activeYear ? " · Current" : ""}` }));
-      fillSelect($("raceSeason"), options, "", String(state.selectedYear || state.activeYear));
-      fillSelect($("athleteSeason"), options, "", String(state.selectedYear || state.activeYear));
-      fillSelect($("championshipSeason"), options, "", String(state.selectedYear || state.activeYear));
+      fillSelect($("raceSeason"), options, "", String(state.selectedYear || state.activeYear), false);
+      fillSelect($("athleteSeason"), options, "", String(state.selectedYear || state.activeYear), false);
+      fillSelect($("championshipSeason"), options, "", String(state.selectedYear || state.activeYear), false);
       await changeRaceSeason(state.selectedYear || state.activeYear, true);
       if (state.activeView === "championships") { renderChampionshipFilters(); renderChampionships(); }
       else if (state.activeView === "teams" || state.activeView === "manufacturers") {

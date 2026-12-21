@@ -14,9 +14,15 @@ client += `\nglobalThis.__raceResultAttributionTests = {
   raceResultTable,
   historyRow,
   historyManufacturerCellHTML,
-  athleteHistoryCurrentAttribution
+  athleteHistoryCurrentAttribution,
+  groupScores,
+  databaseScoresForYearDivision,
+  fillSelect
 };\n`;
-const context = vm.createContext({ console });
+class MockOption {
+  constructor(text, value) { this.text = String(text); this.label = this.text; this.value = String(value); }
+}
+const context = vm.createContext({ console, Option: MockOption });
 vm.runInContext(client, context, { filename: "archive.js" });
 const api = context.__raceResultAttributionTests;
 
@@ -144,5 +150,37 @@ const unknownHistoricalTeam = api.enrichScore({
   place: 1
 }, { schedule: [], athletes: [] });
 assert.equal(api.teamColor(unknownHistoricalTeam), "#123456", "unknown historical teams retain their saved color when no mapping exists");
+
+
+// Indexed season lookups preserve enrichment results while caching the work
+// needed to render large championship/result tables.
+const indexedSchedule = [{ id: "event-1", series: "SMX", round: 1, name: "Anaheim 1", date: "2026-01-10", eventType: "Supercross" }];
+const indexedAthlete = { id: "rider-1", name: "Alex Rider", number: "17", manufacturer: "Yamaha", raceTeam: "Star Racing Yamaha" };
+const indexedScore = { id: "score-1", riderId: "rider-1", riderName: "Alex Rider", series: "SMX", division: "250", round: 1, seasonYear: 2026, scoringPhase: "Main Event", place: 1 };
+const indexedDatabase = { seasonYear: 2026, schedule: indexedSchedule, athletes: [indexedAthlete], scores: [indexedScore] };
+const indexedEnriched = api.enrichScore(indexedScore, indexedDatabase);
+assert.equal(indexedEnriched.event, "Anaheim 1", "indexed schedule lookup supplies a missing event name");
+assert.equal(indexedEnriched.eventDate, "2026-01-10", "indexed schedule lookup supplies the event date");
+assert.equal(indexedEnriched.manufacturer, "Yamaha", "indexed athlete lookup supplies profile details");
+assert.strictEqual(api.enrichScore(indexedScore, indexedDatabase), indexedEnriched, "enriched score rows are memoized within a season");
+assert.strictEqual(api.groupScores(indexedDatabase), api.groupScores(indexedDatabase), "grouped results are cached for repeated view renders");
+assert.equal(api.databaseScoresForYearDivision(indexedDatabase, 2026, "250").length, 1, "championship calculations can retrieve just the selected season/class rows");
+
+const sortedSelect = {
+  options: [], value: "",
+  replaceChildren() { this.options = []; this.value = ""; },
+  add(option) { this.options.push(option); if (this.options.length === 1) this.value = option.value; }
+};
+api.fillSelect(sortedSelect, [
+  { value: "yamaha", label: "Yamaha" },
+  { value: "aprilia", label: "Aprilia" },
+  { value: "honda", label: "Honda" }
+], "All manufacturers");
+assert.deepEqual(sortedSelect.options.slice(1).map(option => option.label), ["Aprilia", "Honda", "Yamaha"], "filter dropdowns default to alphabetical order");
+api.fillSelect(sortedSelect, [
+  { value: "2027", label: "2027" },
+  { value: "2026", label: "2026" }
+], "", "", false);
+assert.deepEqual(sortedSelect.options.map(option => option.label), ["2027", "2026"], "season selectors retain newest-first chronological order");
 
 console.log("Archive race-result manufacturer colors, explicit team removals and legacy attribution fallbacks passed.");
