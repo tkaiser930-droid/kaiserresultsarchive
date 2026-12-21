@@ -23,7 +23,13 @@ client += `\nglobalThis.__supercrossTests = {
   buildRaceChampionshipTotals,
   sortChampionshipResults,
   pointsRacePointsForRecord,
-  buildSmxSeedPoints
+  buildSmxSeedPoints,
+  championshipSeriesLabel,
+  championshipDivisionLabels,
+  supercrossRecordRegions,
+  supercrossRecordIncludesRegion,
+  isSupercross250Record,
+  buildSupercrossRegionalChampionshipTotals
 };\n`;
 const context = vm.createContext({ console });
 vm.runInContext(client, context, { filename: "archive.js" });
@@ -98,6 +104,10 @@ const selectedGroup = {
   records: [score("Rider A", 3, 10), score("Rider B", 3, 22), score("Rider C", 3, 22)]
 };
 
+assert.equal(api.championshipSeriesLabel({ series: "SMX", eventType: "Supercross", division: "250" }), "Supercross", "the Championships Series dropdown separates the Supercross championship from SMX playoffs");
+assert.equal(api.championshipSeriesLabel({ series: "SMX", eventType: "Motocross", division: "250" }), "Motocross", "the Championships Series dropdown separates the Motocross championship from SMX playoffs");
+assert.equal(api.championshipSeriesLabel({ series: "SMX", eventType: "SMX", division: "250" }), "SMX", "the Championships Series dropdown keeps SMX playoffs as their own option");
+
 assert.equal(api.isSupercrossRaceGroup(selectedGroup), true);
 const totals = api.buildSupercrossChampionshipTotals(database, selectedGroup);
 assert.equal(totals.get("ridera"), 57, "Rider A includes rounds 1–3: 25 + 20 + 12");
@@ -127,6 +137,40 @@ const regionalGroup = {
 const regionalTotals = api.buildSupercrossChampionshipTotals(regionalDatabase, regionalGroup);
 assert.equal(regionalTotals.get("eastrider"), 47);
 assert.equal(regionalTotals.get("westrider"), 45);
+
+// The Championships tab provides distinct 250 East and 250 West seasons.
+// Each regional total includes that region's rounds plus shared East/West
+// rounds, while excluding the opposite region's standalone events.
+const regionalChampionshipScore = (riderName, round, place, divisionRegion, extras = {}) => score(
+  riderName, round, place, { divisionRegion, ...extras }
+);
+const regionalChampionshipDatabase = {
+  seasonYear: 2026, athletes: [], schedule: [], scores: [
+    regionalChampionshipScore("East Championship Rider", 1, 1, "East"),
+    regionalChampionshipScore("East Championship Rider", 2, 2, "East/West"),
+    regionalChampionshipScore("West Championship Rider", 1, 2, "West"),
+    regionalChampionshipScore("Shared Championship Rider", 2, 4, "East/West"),
+    regionalChampionshipScore("450 Rider", 1, 1, "East", { division: "450" }),
+    regionalChampionshipScore("Motocross Rider", 1, 1, "East", { eventType: "Motocross" })
+  ]
+};
+const eastRegionalStandings = api.buildSupercrossRegionalChampionshipTotals(regionalChampionshipDatabase, 2026, "East");
+const westRegionalStandings = api.buildSupercrossRegionalChampionshipTotals(regionalChampionshipDatabase, 2026, "West");
+assert.equal(eastRegionalStandings.get("eastchampionshiprider"), 47, "250 East adds East-only and East/West points, not West-only points");
+assert.equal(eastRegionalStandings.get("sharedchampionshiprider"), 18, "East/West shared-round points count toward 250 East");
+assert.equal(eastRegionalStandings.has("westchampionshiprider"), false, "250 East excludes West-only results");
+assert.equal(westRegionalStandings.get("westchampionshiprider"), 22, "250 West includes West-only results");
+assert.equal(westRegionalStandings.get("sharedchampionshiprider"), 18, "East/West shared-round points count toward 250 West");
+assert.equal(westRegionalStandings.get("eastchampionshiprider"), 22, "250 West includes the shared East/West round for an East rider");
+assert.equal(eastRegionalStandings.has("450rider"), false, "regional Supercross standings are limited to the 250 class");
+assert.equal(eastRegionalStandings.has("motocrossrider"), false, "regional standings exclude Motocross results");
+assert.deepEqual(Array.from(api.championshipDivisionLabels({ series: "SMX", eventType: "Supercross", division: "250", divisionRegion: "East" })), ["250 East"]);
+assert.deepEqual(Array.from(api.championshipDivisionLabels({ series: "SMX", eventType: "Supercross", division: "250", divisionRegion: "East/West" })), ["250 East", "250 West"]);
+assert.equal(api.isSupercross250Record({ eventType: "Supercross", division: "250" }), true);
+assert.equal(api.isSupercross250Record({ eventType: "Motocross", division: "250" }), false);
+assert.equal(api.supercrossRecordIncludesRegion({ divisionRegion: "East/West" }, "East"), true);
+assert.equal(api.supercrossRecordIncludesRegion({ divisionRegion: "East/West" }, "West"), true);
+assert.deepEqual(Array.from(api.supercrossRecordRegions({ session: "East/West Main Event" })), ["east", "west"]);
 
 const noPointsGroup = { ...selectedGroup, eventType: "Motocross" };
 assert.equal(api.buildSupercrossChampionshipTotals(database, noPointsGroup), null);

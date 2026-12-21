@@ -958,12 +958,43 @@ function supercrossRiderKey(record) {
   return pointsRaceRiderKey(record);
 }
 
-function supercrossRegionKey(record) {
+function supercrossRecordRegions(record) {
   const explicit = clean(record?.divisionRegion || record?.riderDivisionRegion || record?.region);
-  if (/^(east|west)$/i.test(explicit)) return norm(explicit);
+  const explicitKey = norm(explicit);
+  if (/^(?:eastwest|westeast|eastandwest|both|combined|ew|showdown)$/.test(explicitKey)) return ["east", "west"];
+  if (explicitKey === "east" || explicitKey === "west") return [explicitKey];
+
+  // Some older score rows store the region in the class label rather than in
+  // divisionRegion (for example, "250 East" / "250 West").
   const division = clean(record?.division || record?.riderClass);
-  const marker = division.match(/\b(east|west)\b/i);
-  return marker ? norm(marker[1]) : "";
+  const divisionKey = norm(division);
+  const divisionMarker = division.match(/\b(east|west)\b/i);
+  if (/^(?:eastwest|westeast|eastandwest|ew|showdown)$/.test(divisionKey)) return ["east", "west"];
+  if (divisionMarker) return [norm(divisionMarker[1])];
+
+  // Some imported shared-round rows have no separate divisionRegion field;
+  // the session label itself identifies the combined East/West contribution.
+  const sessionText = [record?.session, record?.scoringPhase, record?.phase, record?.eventName]
+    .filter(Boolean).join(" ");
+  const sessionKey = norm(sessionText);
+  if (/east.*west|west.*east|showdown/.test(sessionKey)) return ["east", "west"];
+  const sessionMarker = sessionText.match(/\b(east|west)\b/i);
+  return sessionMarker ? [norm(sessionMarker[1])] : [];
+}
+
+function supercrossRegionKey(record) {
+  const regions = supercrossRecordRegions(record);
+  return regions.length === 1 ? regions[0] : "";
+}
+
+function isSupercross250Record(record) {
+  if (pointsRaceKind(record) !== "supercross") return false;
+  const division = norm(record?.division || record?.riderClass || "");
+  return /^(?:250|250sx|250east|250west|250sxeast|250sxwest)$/.test(division);
+}
+
+function supercrossRecordIncludesRegion(record, selectedRegion) {
+  return supercrossRecordRegions(record).includes(norm(selectedRegion));
 }
 
 function supercrossRoundKey(record) {
@@ -1257,6 +1288,35 @@ function buildSupercrossChampionshipTotals(database, selectedGroup) {
   return isSupercrossRaceGroup(selectedGroup) ? buildRaceChampionshipTotals(database, selectedGroup) : null;
 }
 
+// The 250 East and 250 West championships share East/West Showdown rounds,
+// but each regional table only includes rows tagged for that region (or rows
+// explicitly tagged as a combined East/West contribution).
+function buildSupercrossRegionalChampionshipTotals(database, year, selectedRegion) {
+  const region = norm(selectedRegion);
+  if (!database || !["east", "west"].includes(region)) return new Map();
+  const resultsByRiderAndSession = new Map();
+  for (const original of asArray(database.scores)) {
+    const record = enrichScore(original, database);
+    if (Number(record.seasonYear || database.seasonYear) !== Number(year)) continue;
+    if (!isPointsRaceRecord(record) || !isSupercross250Record(record)) continue;
+    if (!supercrossRecordIncludesRegion(record, region)) continue;
+
+    const riderKey = pointsRaceRiderKey(record);
+    const points = pointsRacePointsForRecord(record, "supercross");
+    if (!riderKey || points === null) continue;
+    const resultKey = `${riderKey}|${pointsRaceSessionKey(record, "supercross")}`;
+    const previous = resultsByRiderAndSession.get(resultKey);
+    if (previous === undefined || points > previous) resultsByRiderAndSession.set(resultKey, points);
+  }
+
+  const totals = new Map();
+  for (const [resultKey, points] of resultsByRiderAndSession) {
+    const riderKey = resultKey.slice(0, resultKey.indexOf("|"));
+    totals.set(riderKey, (totals.get(riderKey) || 0) + points);
+  }
+  return totals;
+}
+
 function sortChampionshipResults(records, sortMode = "race", championshipTotals = null) {
   const mode = sortMode === "championship" ? "championship" : "race";
   return asArray(records).map((record, index) => ({ record, index })).sort((a, b) => {
@@ -1306,12 +1366,30 @@ function championshipSeriesLabel(record) {
   if (kind === "f1" || kind === "f1Sprint") return "F1";
   if (kind === "mxgp" || kind === "mxgpQualifyingRace") return "MXGP";
   if (kind === "tripleCrownSeries") return "Triple Crown Series";
-  if (kind === "supercross" || kind === "motocross" || kind === "smx") return series;
+  // LeagueSave stores Supercross, Pro Motocross and SMX playoff results
+  // under the shared SMX series. Expose them as separate championship choices
+  // so each class can be viewed independently in the Championships filters.
+  if (kind === "supercross") return "Supercross";
+  if (kind === "motocross") return "Motocross";
+  if (kind === "smx") return "SMX";
   return series;
 }
 
 function championshipDivisionLabel(record) {
-  return clean(record.division || record.riderClass || record.series || "Overall");
+  const division = clean(record.division || record.riderClass || record.series || "Overall");
+  if (isSupercross250Record(record)) {
+    const regions = supercrossRecordRegions(record);
+    if (regions.length === 1) return `250 ${regions[0] === "east" ? "East" : "West"}`;
+  }
+  return division;
+}
+
+function championshipDivisionLabels(record) {
+  if (isSupercross250Record(record)) {
+    const regions = supercrossRecordRegions(record);
+    if (regions.length) return regions.map(region => `250 ${region === "east" ? "East" : "West"}`);
+  }
+  return [championshipDivisionLabel(record)];
 }
 
 function renderChampionshipFilters() {
@@ -1324,8 +1402,16 @@ function renderChampionshipFilters() {
   const selectedSeries = $("championshipSeries").value;
   fillSelect($("championshipSeries"), series.map(value => ({ value, label: value })), "All series", selectedSeries);
   const selected = $("championshipSeries").value;
-  const divisions = [...new Set(valid.filter(record => !selected || norm(championshipSeriesLabel(record)) === norm(selected)).map(championshipDivisionLabel))]
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  let divisions = [...new Set(valid
+    .filter(record => !selected || norm(championshipSeriesLabel(record)) === norm(selected))
+    .flatMap(championshipDivisionLabels))];
+  const has250Supercross = norm(selected) === "supercross"
+    && valid.some(record => championshipSeriesLabel(record) === "Supercross" && isSupercross250Record(record));
+  if (has250Supercross) {
+    divisions = divisions.filter(label => !/^250(?:\s+(?:East|West))?$/i.test(label));
+    divisions.push("250 East", "250 West");
+  }
+  divisions.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
   fillSelect($("championshipDivision"), divisions.map(value => ({ value, label: value })), "All classes", $("championshipDivision").value);
 }
 
@@ -1334,39 +1420,70 @@ function renderChampionships() {
   const year = Number($("championshipSeason").value || state.selectedYear);
   const seriesFilter = $("championshipSeries").value;
   const divisionFilter = $("championshipDivision").value;
+  const selectedRegional250 = norm(seriesFilter) === "supercross"
+    && ["250east", "250west"].includes(norm(divisionFilter));
+  const selectedRegion = selectedRegional250 ? (norm(divisionFilter) === "250east" ? "east" : "west") : "";
   const groups = state.groups.filter(group => group.year === year && isPointsRaceGroup(group)
     && (!seriesFilter || norm(championshipSeriesLabel(group)) === norm(seriesFilter))
-    && (!divisionFilter || norm(championshipDivisionLabel(group)) === norm(divisionFilter)));
-  const championshipGroups = new Map();
-  for (const group of groups) {
-    const kind = pointsRaceKind(group);
-    const key = `${norm(championshipSeriesLabel(group))}|${norm(championshipDivisionLabel(group))}|${isMotoGPPointsKind(kind) ? "motogp" : isF1PointsKind(kind) ? "f1" : isMxgpPointsKind(kind) ? "mxgp" : kind}`;
-    const current = championshipGroups.get(key);
-    if (!current || compareGroups(group, current) < 0) championshipGroups.set(key, group);
-  }
-  const latestByChampionship = new Map();
-  for (const candidate of groups) {
-    const championshipKey = `${norm(championshipSeriesLabel(candidate))}|${norm(championshipDivisionLabel(candidate))}`;
-    if (!latestByChampionship.has(championshipKey)) latestByChampionship.set(championshipKey, new Map());
-    const latestByRider = latestByChampionship.get(championshipKey);
-    for (const record of candidate.records) {
-      const key = pointsRaceRiderKey(record);
-      const prior = latestByRider.get(key);
-      if (!prior || compareGroups(candidate, prior.group) < 0) latestByRider.set(key, { record, group: candidate });
+    && (selectedRegional250
+      ? isSupercrossRaceGroup(group) && isSupercross250Record(group)
+      : (!divisionFilter || norm(championshipDivisionLabel(group)) === norm(divisionFilter))));
+
+  let standings = [];
+  if (selectedRegional250) {
+    const latestByRider = new Map();
+    for (const group of groups) {
+      for (const record of group.records) {
+        if (!supercrossRecordIncludesRegion(record, selectedRegion)) continue;
+        const key = pointsRaceRiderKey(record);
+        if (!key) continue;
+        const prior = latestByRider.get(key);
+        if (!prior || compareGroups(group, prior.group) < 0) latestByRider.set(key, { record, group });
+      }
+    }
+    const totals = buildSupercrossRegionalChampionshipTotals(state.database, year, selectedRegion);
+    const rows = [...totals.entries()]
+      .map(([key, points]) => ({ key, points: Number(points) || 0, record: latestByRider.get(key)?.record }))
+      .filter(row => row.record)
+      .sort((a, b) => b.points - a.points || a.key.localeCompare(b.key));
+    rows.forEach((row, index) => standings.push({
+      ...row,
+      place: index + 1,
+      series: "Supercross",
+      division: selectedRegion === "east" ? "250 East" : "250 West"
+    }));
+  } else {
+    const championshipGroups = new Map();
+    for (const group of groups) {
+      const kind = pointsRaceKind(group);
+      const key = `${norm(championshipSeriesLabel(group))}|${norm(championshipDivisionLabel(group))}|${isMotoGPPointsKind(kind) ? "motogp" : isF1PointsKind(kind) ? "f1" : isMxgpPointsKind(kind) ? "mxgp" : kind}`;
+      const current = championshipGroups.get(key);
+      if (!current || compareGroups(group, current) < 0) championshipGroups.set(key, group);
+    }
+    const latestByChampionship = new Map();
+    for (const candidate of groups) {
+      const championshipKey = `${norm(championshipSeriesLabel(candidate))}|${norm(championshipDivisionLabel(candidate))}`;
+      if (!latestByChampionship.has(championshipKey)) latestByChampionship.set(championshipKey, new Map());
+      const latestByRider = latestByChampionship.get(championshipKey);
+      for (const record of candidate.records) {
+        const key = pointsRaceRiderKey(record);
+        const prior = latestByRider.get(key);
+        if (!prior || compareGroups(candidate, prior.group) < 0) latestByRider.set(key, { record, group: candidate });
+      }
+    }
+
+    for (const group of championshipGroups.values()) {
+      const totals = buildRaceChampionshipTotals(state.database, group);
+      if (!(totals instanceof Map)) continue;
+      const championshipKey = `${norm(championshipSeriesLabel(group))}|${norm(championshipDivisionLabel(group))}`;
+      const latestByRider = latestByChampionship.get(championshipKey) || new Map();
+      const rows = [...totals.entries()].map(([key, points]) => ({ key, points: Number(points) || 0, record: latestByRider.get(key)?.record }))
+        .filter(row => row.record)
+        .sort((a, b) => b.points - a.points || a.key.localeCompare(b.key));
+      rows.forEach((row, index) => standings.push({ ...row, place: index + 1, series: championshipSeriesLabel(group), division: championshipDivisionLabel(group) }));
     }
   }
 
-  const standings = [];
-  for (const group of championshipGroups.values()) {
-    const totals = buildRaceChampionshipTotals(state.database, group);
-    if (!(totals instanceof Map)) continue;
-    const championshipKey = `${norm(championshipSeriesLabel(group))}|${norm(championshipDivisionLabel(group))}`;
-    const latestByRider = latestByChampionship.get(championshipKey) || new Map();
-    const rows = [...totals.entries()].map(([key, points]) => ({ key, points: Number(points) || 0, record: latestByRider.get(key)?.record }))
-      .filter(row => row.record)
-      .sort((a, b) => b.points - a.points || a.key.localeCompare(b.key));
-    rows.forEach((row, index) => standings.push({ ...row, place: index + 1, series: championshipSeriesLabel(group), division: championshipDivisionLabel(group) }));
-  }
   standings.sort((a, b) => norm(a.series).localeCompare(norm(b.series)) || norm(a.division).localeCompare(norm(b.division)) || a.place - b.place);
   const current = year === Number(state.activeYear);
   $("championshipSeasonLabel").innerHTML = `<span></span> ${current ? "Current season" : "Historical season"} · ${year}`;
