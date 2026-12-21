@@ -27,7 +27,10 @@ client += `\nglobalThis.__supercrossTests = {
   championshipSeriesLabel,
   championshipDivisionLabels,
   supercrossRecordRegions,
+  supercrossEventRegions,
+  supercrossRiderPrimaryRegion,
   supercrossRecordIncludesRegion,
+  buildSupercrossRiderPrimaryRegions,
   isSupercross250Record,
   buildSupercrossRegionalChampionshipTotals,
   enrichScore
@@ -139,9 +142,8 @@ const regionalTotals = api.buildSupercrossChampionshipTotals(regionalDatabase, r
 assert.equal(regionalTotals.get("eastrider"), 47);
 assert.equal(regionalTotals.get("westrider"), 45);
 
-// The Championships tab provides distinct 250 East and 250 West seasons.
-// Each regional total includes that region's rounds plus shared East/West
-// rounds, while excluding the opposite region's standalone events.
+// The Championships tab separates 250 East and 250 West by the rider's
+// assigned coast. Shared Showdown points go to that rider's own coast only.
 const regionalChampionshipScore = (riderName, round, place, divisionRegion, extras = {}) => score(
   riderName, round, place, { divisionRegion, ...extras }
 );
@@ -150,6 +152,7 @@ const regionalChampionshipDatabase = {
     regionalChampionshipScore("East Championship Rider", 1, 1, "East"),
     regionalChampionshipScore("East Championship Rider", 2, 2, "East/West"),
     regionalChampionshipScore("West Championship Rider", 1, 2, "West"),
+    regionalChampionshipScore("West Championship Rider", 2, 3, "East/West"),
     regionalChampionshipScore("Shared Championship Rider", 2, 4, "East/West"),
     regionalChampionshipScore("450 Rider", 1, 1, "East", { division: "450" }),
     regionalChampionshipScore("Motocross Rider", 1, 1, "East", { eventType: "Motocross" })
@@ -157,12 +160,12 @@ const regionalChampionshipDatabase = {
 };
 const eastRegionalStandings = api.buildSupercrossRegionalChampionshipTotals(regionalChampionshipDatabase, 2026, "East");
 const westRegionalStandings = api.buildSupercrossRegionalChampionshipTotals(regionalChampionshipDatabase, 2026, "West");
-assert.equal(eastRegionalStandings.get("eastchampionshiprider"), 47, "250 East adds East-only and East/West points, not West-only points");
-assert.equal(eastRegionalStandings.get("sharedchampionshiprider"), 18, "East/West shared-round points count toward 250 East");
-assert.equal(eastRegionalStandings.has("westchampionshiprider"), false, "250 East excludes West-only results");
-assert.equal(westRegionalStandings.get("westchampionshiprider"), 22, "250 West includes West-only results");
-assert.equal(westRegionalStandings.get("sharedchampionshiprider"), 18, "East/West shared-round points count toward 250 West");
-assert.equal(westRegionalStandings.get("eastchampionshiprider"), 22, "250 West includes the shared East/West round for an East rider");
+assert.equal(eastRegionalStandings.get("eastchampionshiprider"), 47, "250 East adds East-only and shared-round points");
+assert.equal(eastRegionalStandings.has("westchampionshiprider"), false, "250 East excludes a West rider even when that rider scores in a shared round");
+assert.equal(eastRegionalStandings.has("sharedchampionshiprider"), false, "an unassigned rider with only a shared-round result is not duplicated into East");
+assert.equal(westRegionalStandings.get("westchampionshiprider"), 42, "250 West adds West-only and shared-round points");
+assert.equal(westRegionalStandings.has("eastchampionshiprider"), false, "250 West excludes an East rider even when that rider scores in a shared round");
+assert.equal(westRegionalStandings.has("sharedchampionshiprider"), false, "an unassigned rider with only a shared-round result is not duplicated into West");
 // Older saved rows may put the regional suffix in riderClass while keeping
 // division set to the generic 250 value and omit divisionRegion entirely.
 const riderClassRegionalDatabase = {
@@ -175,11 +178,10 @@ const riderClassRegionalDatabase = {
 const classEastTotals = api.buildSupercrossRegionalChampionshipTotals(riderClassRegionalDatabase, 2026, "East");
 const classWestTotals = api.buildSupercrossRegionalChampionshipTotals(riderClassRegionalDatabase, 2026, "West");
 assert.equal(classEastTotals.get("classeastrider"), 25);
-assert.equal(classEastTotals.get("classsharedrider"), 20);
 assert.equal(classEastTotals.has("classwestrider"), false);
+assert.equal(classEastTotals.has("classsharedrider"), false, "a generic shared class does not define the rider's primary coast");
 assert.equal(classWestTotals.get("classwestrider"), 22);
-assert.equal(classWestTotals.get("classsharedrider"), 20);
-assert.equal(classWestTotals.has("classeastrider"), false);
+assert.equal(classWestTotals.has("classsharedrider"), false);
 assert.equal(eastRegionalStandings.has("450rider"), false, "regional Supercross standings are limited to the 250 class");
 assert.equal(eastRegionalStandings.has("motocrossrider"), false, "regional standings exclude Motocross results");
 assert.deepEqual(Array.from(api.championshipDivisionLabels({ series: "SMX", eventType: "Supercross", division: "250", divisionRegion: "East" })), ["250 East"]);
@@ -190,22 +192,87 @@ assert.equal(api.isSupercross250Record({ eventType: "Supercross", division: "250
 assert.equal(api.isSupercross250Record({ eventType: "Supercross", division: "250 West Supercross" }), true);
 assert.equal(api.isSupercross250Record({ eventType: "Supercross", division: "Supercross 250 East" }), true);
 assert.equal(api.isSupercross250Record({ eventType: "Motocross", division: "250" }), false);
-assert.equal(api.supercrossRecordIncludesRegion({ divisionRegion: "East/West" }, "East"), true);
-assert.equal(api.supercrossRecordIncludesRegion({ divisionRegion: "East/West" }, "West"), true);
+assert.equal(api.supercrossRecordIncludesRegion({ divisionRegion: "East/West" }, "East"), false, "an unassigned rider cannot be duplicated by a shared event tag");
+assert.equal(api.supercrossRecordIncludesRegion({ divisionRegion: "East/West", athleteDivisionRegion: "West" }, "East"), false);
+assert.equal(api.supercrossRecordIncludesRegion({ divisionRegion: "East/West", athleteDivisionRegion: "West" }, "West"), true, "a shared round contributes to the rider's assigned coast");
 assert.deepEqual(Array.from(api.supercrossRecordRegions({ session: "East/West Main Event" })), ["east", "west"]);
-// Region metadata may be stored on riderClass while division is the generic
-// 250 class, or as a longer coast/showdown label in older score snapshots.
+// Region metadata can be stored on riderClass while division remains generic.
 assert.deepEqual(Array.from(api.supercrossRecordRegions({ division: "250", riderClass: "250SX East" })), ["east"]);
 assert.deepEqual(Array.from(api.supercrossRecordRegions({ divisionRegion: "250 West Coast" })), ["west"]);
 assert.deepEqual(Array.from(api.supercrossRecordRegions({ session: "250 East/West Showdown Main" })), ["east", "west"]);
 assert.deepEqual(Array.from(api.supercrossRecordRegions({ scheduledDivisionRegion: "East", scheduledSession: "Main Event" })), ["east"]);
 assert.deepEqual(Array.from(api.supercrossRecordRegions({ scheduledDivision: "250 West", scheduledEventName: "Round 1" })), ["west"]);
 assert.equal(api.supercrossRecordIncludesRegion({ division: "250", riderClass: "250 West" }, "West"), true);
+assert.equal(api.supercrossRecordIncludesRegion({ division: "250", riderClass: "250 West" }, "East"), false);
 const enrichedProfileRegion = api.enrichScore(
   { riderId: "profile-east", riderName: "Profile East Rider", division: "250", series: "SMX", eventType: "Supercross" },
   { seasonYear: 2026, athletes: [{ id: "profile-east", name: "Profile East Rider", primarySeries: "250 East" }], schedule: [], scores: [] }
 );
 assert.equal(api.supercrossRecordIncludesRegion(enrichedProfileRegion, "East"), true, "regional class metadata on the athlete profile is used when absent from the saved score row");
+assert.equal(api.supercrossRecordIncludesRegion(enrichedProfileRegion, "West"), false, "profile region prevents cross-listing");
+
+// 2026 example: Haiden Deegan's profile marks him as 250 West. His Showdown
+// points are added to West only and cannot place him in the East standings.
+const eastWestProfileDatabase = {
+  seasonYear: 2026,
+  athletes: [
+    { id: "haiden", name: "Haiden Deegan", primarySeries: "250 West" },
+    { id: "east-rider", name: "East Region Rider", primarySeries: "250 East" }
+  ],
+  schedule: [{
+    id: "shared-showdown", series: "SMX", round: 5, name: "East/West Showdown",
+    eventType: "Supercross", division: "250", divisionRegion: "East/West", date: "2026-02-07"
+  }],
+  scores: [
+    score("Haiden Deegan", 1, 1, { riderId: "haiden", divisionRegion: "West" }),
+    score("Haiden Deegan", 5, 4, { riderId: "haiden", scheduledEventId: "shared-showdown", divisionRegion: undefined }),
+    score("East Region Rider", 2, 2, { riderId: "east-rider", divisionRegion: "East" }),
+    score("East Region Rider", 5, 3, { riderId: "east-rider", scheduledEventId: "shared-showdown", divisionRegion: undefined })
+  ]
+};
+const deeganEast = api.buildSupercrossRegionalChampionshipTotals(eastWestProfileDatabase, 2026, "East");
+const deeganWest = api.buildSupercrossRegionalChampionshipTotals(eastWestProfileDatabase, 2026, "West");
+assert.equal(deeganEast.has("haidendeegan"), false, "Haiden Deegan stays out of 250 East because his 2026 assignment is West");
+assert.equal(deeganWest.get("haidendeegan"), 43, "Haiden Deegan's West round plus shared Showdown points count in West");
+assert.equal(deeganEast.get("eastregionrider"), 42, "East rider's East round and shared Showdown points count in East");
+assert.equal(deeganWest.has("eastregionrider"), false, "East rider does not appear in 250 West");
+// Historical seasons use saved season result metadata instead of allowing a
+// current athlete profile to rewrite a rider's old East/West assignment.
+const historicalRegionDatabase = {
+  seasonYear: 2026,
+  athletes: [{ id: "historical-rider", name: "Historical East Rider", primarySeries: "250 West" }],
+  schedule: [],
+  scores: [score("Historical East Rider", 1, 2, { riderId: "historical-rider", seasonYear: 2025, divisionRegion: "East" })]
+};
+assert.equal(api.buildSupercrossRegionalChampionshipTotals(historicalRegionDatabase, 2025, "East").get("historicaleastrider"), 22, "historical championship region comes from that season's result data");
+assert.equal(api.buildSupercrossRegionalChampionshipTotals(historicalRegionDatabase, 2025, "West").has("historicaleastrider"), false, "current profile coast does not overwrite a historical season's coast");
+
+// Riders with only a shared Showdown appearance still go to their profile's
+// coast, rather than being duplicated across both championship tables.
+const sharedShowdownDatabase = {
+  seasonYear: 2026,
+  athletes: [
+    { id: "showdown-east-profile", name: "Showdown Only East Profile", primarySeries: "250 East", divisionRegion: "East" },
+    { id: "showdown-west-profile", name: "Showdown Only West Profile", primarySeries: "250 West", divisionRegion: "West" }
+  ],
+  schedule: [{
+    id: "east-west-showdown", series: "SMX", round: 5, name: "East/West Showdown",
+    eventType: "Supercross", division: "250", divisionRegion: "East/West", date: "2026-02-07"
+  }],
+  scores: [
+    score("Showdown Only East Profile", 5, 4, { riderId: "showdown-east-profile", scheduledEventId: "east-west-showdown", divisionRegion: undefined }),
+    score("Showdown Only West Profile", 5, 7, { riderId: "showdown-west-profile", scheduledEventId: "east-west-showdown", divisionRegion: undefined })
+  ]
+};
+const sharedEastTotals = api.buildSupercrossRegionalChampionshipTotals(sharedShowdownDatabase, 2026, "East");
+const sharedWestTotals = api.buildSupercrossRegionalChampionshipTotals(sharedShowdownDatabase, 2026, "West");
+assert.equal(sharedEastTotals.get("showdownonlyeastprofile"), 18, "East-profile rider with only a shared-round result appears in 250 East");
+assert.equal(sharedWestTotals.has("showdownonlyeastprofile"), false, "East-profile rider does not appear in 250 West");
+assert.equal(sharedEastTotals.has("showdownonlywestprofile"), false, "West-profile rider does not appear in 250 East");
+assert.equal(sharedWestTotals.get("showdownonlywestprofile"), 15, "West-profile rider with only a shared-round result appears in 250 West");
+const enrichedSharedEastProfile = api.enrichScore(sharedShowdownDatabase.scores[0], sharedShowdownDatabase);
+assert.deepEqual(Array.from(api.supercrossRecordRegions(enrichedSharedEastProfile)), ["east", "west"], "scheduled shared-round metadata remains available for event labels");
+assert.deepEqual(Array.from(api.championshipDivisionLabels(enrichedSharedEastProfile)), ["250 East", "250 West"], "shared event metadata keeps both regional championship filters available");
 
 const noPointsGroup = { ...selectedGroup, eventType: "Motocross" };
 assert.equal(api.buildSupercrossChampionshipTotals(database, noPointsGroup), null);

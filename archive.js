@@ -338,7 +338,17 @@ function enrichScore(record, database) {
     riderName: clean(record.riderName || record.athleteName || rider?.name || "Unknown athlete"),
     riderClass: clean(record.riderClass || record.athleteClass || rider?.primarySeries || rider?.class || rider?.riderClass || ""),
     athleteClass: clean(record.athleteClass || rider?.primarySeries || rider?.class || rider?.riderClass || ""),
-    riderDivisionRegion: clean(record.riderDivisionRegion || rider?.divisionRegion || rider?.riderDivisionRegion || rider?.region || ""),
+    savedRiderClass: clean(record.riderClass || ""),
+    savedAthleteClass: clean(record.athleteClass || ""),
+    // Keep a saved result's regional tag separate from the athlete profile's
+    // default coast. An East/West Showdown result must count for both regions
+    // even when the rider profile itself is tagged East or West.
+    // Keep rider assignment separate from the event's divisionRegion. The
+    // latter can be East/West for a shared Showdown even when this rider is
+    // registered to only one coast.
+    riderDivisionRegion: clean(record.riderDivisionRegion || ""),
+    athleteDivisionRegion: clean(rider?.divisionRegion || rider?.riderDivisionRegion || rider?.region || ""),
+    athletePrimarySeries: clean(rider?.primarySeries || rider?.class || rider?.riderClass || ""),
     riderNumber: clean(record.riderNumber || rider?.number),
     manufacturer: clean(record.manufacturer || rider?.manufacturer || "Unknown Manufacturer"),
     riderRaceTeam: clean(savedRaceTeam),
@@ -984,44 +994,49 @@ function parseSupercrossRegionTags(value) {
 }
 
 function supercrossRecordRegions(record) {
-  // Explicit per-result region fields are authoritative. Older saves may use
-  // a longer value such as "250 East" or "East Coast", not only "East".
+  // Event/schedule context describes the round being scored and takes
+  // precedence over a rider's default East/West profile classification.
+  // This is important for riders whose only 250SX appearances are shared
+  // East/West Showdown rounds: those results belong in BOTH championships.
+  const eventFields = [
+    record?.scheduledDivisionRegion, record?.scheduledRegion,
+    record?.scheduledDivision, record?.scheduledSession,
+    record?.scheduledEventName, record?.scheduledEventTypeDetail,
+    record?.eventTypeDetail, record?.eventTypeName,
+    record?.eventName, record?.eventTitle,
+    record?.session, record?.sessionName, record?.sessionLabel,
+    record?.heatLabel, record?.raceName, record?.event
+  ];
+  const eventTags = eventFields.map(parseSupercrossRegionTags).filter(tags => tags.length);
+  // If any event-level field explicitly marks the round as shared, it must
+  // override a single-coast designation inherited from the athlete profile.
+  if (eventTags.some(tags => tags.length === 2)) return ["east", "west"];
+  if (eventTags.length) return eventTags[0];
+
+  // Result-level regional tags are next most authoritative. They are stored
+  // on the score row in some generations of LeagueSave data.
   const explicitFields = [
     record?.divisionRegion, record?.riderDivisionRegion, record?.region,
-    record?.riderRegion, record?.seriesRegion, record?.classRegion, record?.coast,
-    record?.scheduledDivisionRegion, record?.scheduledRegion
+    record?.riderRegion, record?.seriesRegion, record?.classRegion, record?.coast
   ];
-  for (const value of explicitFields) {
-    const tags = parseSupercrossRegionTags(value);
-    if (tags.length) return tags;
-  }
+  const explicitTags = explicitFields.map(parseSupercrossRegionTags).filter(tags => tags.length);
+  if (explicitTags.some(tags => tags.length === 2)) return ["east", "west"];
+  if (explicitTags.length) return explicitTags[0];
 
-  // Different generations of LeagueSave results have stored the class label
-  // in either division or riderClass. Check both instead of allowing a generic
-  // "250" division value to mask a more specific "250 East/West" rider class.
+  // Class labels provide a fallback when older result rows have no separate
+  // event-region field (for example, riderClass = "250 East/West").
   const classFields = [
     record?.division, record?.riderClass, record?.athleteClass,
-    record?.class, record?.className, record?.divisionName, record?.scheduledDivision,
-    record?.riderDivision, record?.riderClassName, record?.seriesClass, record?.series
+    record?.class, record?.className, record?.divisionName, record?.riderDivision,
+    record?.riderClassName, record?.seriesClass, record?.series
   ];
-  for (const value of classFields) {
-    const tags = parseSupercrossRegionTags(value);
-    if (tags.length) return tags;
-  }
+  const classTags = classFields.map(parseSupercrossRegionTags).filter(tags => tags.length);
+  if (classTags.some(tags => tags.length === 2)) return ["east", "west"];
+  if (classTags.length) return classTags[0];
 
-  // Imported result sets may encode the region in the session/event label,
-  // including combined East/West Showdown sessions.
-  const sessionFields = [
-    record?.session, record?.sessionName, record?.scoringPhase, record?.phase,
-    record?.eventTypeDetail, record?.eventTypeName, record?.eventName, record?.eventTitle, record?.event,
-    record?.scheduledSession, record?.scheduledEventName, record?.scheduledEventTypeDetail,
-    record?.sessionLabel, record?.heatLabel, record?.raceName
-  ];
-  for (const value of sessionFields) {
-    const tags = parseSupercrossRegionTags(value);
-    if (tags.length) return tags;
-  }
-  return [];
+  // Athlete profile region is deliberately last: it identifies the rider's
+  // normal class but must not narrow a shared East/West round to one coast.
+  return parseSupercrossRegionTags(record?.athleteDivisionRegion);
 }
 
 function supercrossRegionKey(record) {
@@ -1031,19 +1046,164 @@ function supercrossRegionKey(record) {
 
 function isSupercross250Record(record) {
   if (pointsRaceKind(record) !== "supercross") return false;
-  const classFields = [record?.division, record?.riderClass, record?.athleteClass, record?.class, record?.className, record?.divisionName];
+  const classFields = [
+    record?.division, record?.riderClass, record?.athleteClass, record?.class,
+    record?.className, record?.divisionName, record?.scheduledDivision,
+    record?.riderDivision, record?.riderClassName, record?.seriesClass
+  ];
   return classFields.some(value => {
     const division = norm(value);
-    const region = "(?:east|west|eastwest|westeast|ew|showdown)";
-    const classSuffix = "(?:coast|region|class|division)?";
+    const region = "(?:eastwest|westeast|east|west|ew|showdown)";
+    const classSuffix = "(?:coast|region|class|division|showdown)?";
     return new RegExp(`^(?:250)(?:sx|supercross)?(?:${region})?${classSuffix}$`).test(division)
       || new RegExp(`^(?:250)(?:${region})(?:sx|supercross)?${classSuffix}$`).test(division)
       || new RegExp(`^(?:supercross|sx)250(?:${region})?${classSuffix}$`).test(division);
   });
 }
 
-function supercrossRecordIncludesRegion(record, selectedRegion) {
-  return supercrossRecordRegions(record).includes(norm(selectedRegion));
+function supercrossEventRegions(record) {
+  // These fields describe the event/session being scored. They take
+  // precedence over the rider's season assignment, particularly for a
+  // Showdown that is shared by both coasts.
+  const eventFields = [
+    record?.scheduledDivisionRegion, record?.scheduledRegion,
+    record?.scheduledDivision, record?.scheduledSession,
+    record?.scheduledEventName, record?.scheduledEventTypeDetail,
+    record?.eventTypeDetail, record?.eventTypeName,
+    record?.eventName, record?.eventTitle,
+    record?.session, record?.sessionName, record?.sessionLabel,
+    record?.heatLabel, record?.raceName, record?.event
+  ];
+  const eventTags = eventFields.map(parseSupercrossRegionTags).filter(tags => tags.length);
+  if (eventTags.some(tags => tags.length === 2)) return ["east", "west"];
+  if (eventTags.length) return eventTags[0];
+
+  const resultFields = [
+    record?.divisionRegion, record?.region, record?.riderRegion,
+    record?.seriesRegion, record?.classRegion, record?.coast
+  ];
+  const resultTags = resultFields.map(parseSupercrossRegionTags).filter(tags => tags.length);
+  if (resultTags.some(tags => tags.length === 2)) return ["east", "west"];
+  if (resultTags.length) return resultTags[0];
+
+  // A saved class label can identify a regional round in older data that has
+  // no separate schedule or event-region metadata.
+  const savedRiderClass = Object.prototype.hasOwnProperty.call(record || {}, "savedRiderClass")
+    ? record.savedRiderClass : record?.riderClass;
+  const savedAthleteClass = Object.prototype.hasOwnProperty.call(record || {}, "savedAthleteClass")
+    ? record.savedAthleteClass : record?.athleteClass;
+  const classFields = [
+    record?.division, savedRiderClass, savedAthleteClass,
+    record?.class, record?.className, record?.divisionName,
+    record?.riderDivision, record?.riderClassName, record?.seriesClass
+  ];
+  const classTags = classFields.map(parseSupercrossRegionTags).filter(tags => tags.length);
+  if (classTags.some(tags => tags.length === 2)) return ["east", "west"];
+  if (classTags.length) return classTags[0];
+  return [];
+}
+
+function supercrossRiderPrimaryRegion(record, includeCurrentProfile = true) {
+  // A rider belongs to one coast for the season. Prefer saved rider/profile
+  // assignment fields over the event's region, which can be East/West for a
+  // shared Showdown.
+  const riderFields = [
+    record?.riderDivisionRegion,
+    record?.savedAthleteClass,
+    record?.savedRiderClass,
+    record?.primarySeries
+  ];
+  if (includeCurrentProfile) {
+    riderFields.unshift(
+      record?.athleteDivisionRegion,
+      record?.athletePrimarySeries,
+      record?.athleteClass,
+      record?.riderClass
+    );
+  }
+  for (const value of riderFields) {
+    const regions = parseSupercrossRegionTags(value);
+    if (regions.length === 1) return regions[0];
+  }
+  return "";
+}
+
+function buildSupercrossRiderPrimaryRegions(database, year) {
+  const regionsByRider = new Map();
+  const inferredByRider = new Map();
+  const useCurrentProfiles = Number(year) === Number(database?.seasonYear);
+  const profileRegion = athlete => {
+    const fields = [
+      athlete?.divisionRegion, athlete?.riderDivisionRegion, athlete?.region,
+      athlete?.primarySeries, athlete?.class, athlete?.riderClass
+    ];
+    for (const value of fields) {
+      const regions = parseSupercrossRegionTags(value);
+      if (regions.length === 1) return regions[0];
+    }
+    return "";
+  };
+
+  // Current-season athlete records are the strongest source. For historical
+  // seasons, use the saved result metadata instead of today's rider profile.
+  if (useCurrentProfiles) {
+    for (const athlete of asArray(database?.athletes)) {
+      const key = norm(athlete?.name || athlete?.riderName);
+      const region = profileRegion(athlete);
+      if (key && region && !regionsByRider.has(key)) regionsByRider.set(key, region);
+    }
+  }
+
+  // Some result rows do not carry a rider coast. Infer it from single-coast
+  // 250SX appearances, counting each round once. Shared Showdowns are ignored
+  // for assignment so they cannot classify one rider into both championships.
+  for (const original of asArray(database?.scores)) {
+    const record = enrichScore(original, database);
+    if (Number(record.seasonYear || database?.seasonYear) !== Number(year)) continue;
+    if (!isPointsRaceRecord(record) || !isSupercross250Record(record)) continue;
+    const riderKey = pointsRaceRiderKey(record);
+    if (!riderKey || regionsByRider.has(riderKey)) continue;
+
+    const directRegion = supercrossRiderPrimaryRegion(record, useCurrentProfiles);
+    if (directRegion) {
+      regionsByRider.set(riderKey, directRegion);
+      continue;
+    }
+    const eventRegions = supercrossEventRegions(record);
+    if (eventRegions.length !== 1) continue;
+    if (!inferredByRider.has(riderKey)) inferredByRider.set(riderKey, { east: new Set(), west: new Set(), firstRegion: eventRegions[0] });
+    const inferred = inferredByRider.get(riderKey);
+    inferred[eventRegions[0]].add(supercrossRoundKey(record));
+  }
+
+  for (const [riderKey, inferred] of inferredByRider) {
+    if (regionsByRider.has(riderKey)) continue;
+    const eastRounds = inferred.east.size;
+    const westRounds = inferred.west.size;
+    if (eastRounds || westRounds) {
+      regionsByRider.set(riderKey, eastRounds === westRounds ? inferred.firstRegion : (eastRounds > westRounds ? "east" : "west"));
+    }
+  }
+  return regionsByRider;
+}
+
+function supercrossRecordIncludesRegion(record, selectedRegion, riderPrimaryRegion = "", includeCurrentProfile = true) {
+  const selected = norm(selectedRegion);
+  if (!["east", "west"].includes(selected)) return false;
+  const assignedRegion = norm(riderPrimaryRegion) || supercrossRiderPrimaryRegion(record, includeCurrentProfile);
+  const eventRegions = supercrossEventRegions(record);
+
+  // Only riders assigned to the selected coast may appear in that table.
+  // A shared East/West Showdown contributes to the rider's own coast, not both.
+  if (assignedRegion) {
+    if (assignedRegion !== selected) return false;
+    return !eventRegions.length || eventRegions.length === 2 || eventRegions.includes(selected);
+  }
+
+  // With no rider assignment, ordinary East-only/West-only rounds can still
+  // establish a coast. A Showdown alone is ambiguous and must not duplicate a
+  // rider into both standings.
+  return eventRegions.length === 1 && eventRegions[0] === selected;
 }
 
 function supercrossRoundKey(record) {
@@ -1337,20 +1497,22 @@ function buildSupercrossChampionshipTotals(database, selectedGroup) {
   return isSupercrossRaceGroup(selectedGroup) ? buildRaceChampionshipTotals(database, selectedGroup) : null;
 }
 
-// The 250 East and 250 West championships share East/West Showdown rounds,
-// but each regional table only includes rows tagged for that region (or rows
-// explicitly tagged as a combined East/West contribution).
+// The 250 East and 250 West championships share East/West Showdown rounds.
+// Showdown points count toward the rider's assigned coast, while the rider is
+// displayed in exactly one regional championship.
 function buildSupercrossRegionalChampionshipTotals(database, year, selectedRegion) {
   const region = norm(selectedRegion);
   if (!database || !["east", "west"].includes(region)) return new Map();
+  const riderRegions = buildSupercrossRiderPrimaryRegions(database, year);
+  const useCurrentProfiles = Number(year) === Number(database.seasonYear);
   const resultsByRiderAndSession = new Map();
   for (const original of asArray(database.scores)) {
     const record = enrichScore(original, database);
     if (Number(record.seasonYear || database.seasonYear) !== Number(year)) continue;
     if (!isPointsRaceRecord(record) || !isSupercross250Record(record)) continue;
-    if (!supercrossRecordIncludesRegion(record, region)) continue;
-
     const riderKey = pointsRaceRiderKey(record);
+    if (!riderKey || !supercrossRecordIncludesRegion(record, region, riderRegions.get(riderKey), useCurrentProfiles)) continue;
+
     const points = pointsRacePointsForRecord(record, "supercross");
     if (!riderKey || points === null) continue;
     const resultKey = `${riderKey}|${pointsRaceSessionKey(record, "supercross")}`;
@@ -1473,19 +1635,25 @@ function renderChampionships() {
     && ["250east", "250west"].includes(norm(divisionFilter));
   const selectedRegion = selectedRegional250 ? (norm(divisionFilter) === "250east" ? "east" : "west") : "";
   const groups = state.groups.filter(group => group.year === year && isPointsRaceGroup(group)
-    && (!seriesFilter || norm(championshipSeriesLabel(group)) === norm(seriesFilter))
+    // Regional 250 standings are based on the event type and the result-level
+    // region tags, not the shared LeagueSave series label. Some East/West-only
+    // rounds have legacy series metadata that does not normalize to the
+    // visible "Supercross" filter, so do not discard those groups here.
     && (selectedRegional250
-      ? isSupercrossRaceGroup(group) && isSupercross250Record(group)
-      : (!divisionFilter || norm(championshipDivisionLabel(group)) === norm(divisionFilter))));
+      ? isSupercrossRaceGroup(group) && group.records.some(isSupercross250Record)
+      : (!seriesFilter || norm(championshipSeriesLabel(group)) === norm(seriesFilter))
+        && (!divisionFilter || norm(championshipDivisionLabel(group)) === norm(divisionFilter))));
 
   let standings = [];
   if (selectedRegional250) {
+    const riderRegions = buildSupercrossRiderPrimaryRegions(state.database, year);
+    const useCurrentProfiles = Number(year) === Number(state.database.seasonYear);
     const latestByRider = new Map();
     for (const group of groups) {
       for (const record of group.records) {
-        if (!supercrossRecordIncludesRegion(record, selectedRegion)) continue;
-        const key = pointsRaceRiderKey(record);
-        if (!key) continue;
+        const riderKey = pointsRaceRiderKey(record);
+        if (!isSupercross250Record(record) || !riderKey || !supercrossRecordIncludesRegion(record, selectedRegion, riderRegions.get(riderKey), useCurrentProfiles)) continue;
+        const key = riderKey;
         const prior = latestByRider.get(key);
         if (!prior || compareGroups(group, prior.group) < 0) latestByRider.set(key, { record, group });
       }
