@@ -326,8 +326,19 @@ function enrichScore(record, database) {
     eventDate: clean(scheduled?.date || record.eventDate),
     round: record.round ?? scheduled?.round ?? "",
     eventType: clean(record.eventType || scheduled?.eventType),
+    // Preserve regional metadata when an older result row relies on its
+    // scheduled event for the East/West classification.
+    scheduledDivisionRegion: clean(scheduled?.divisionRegion || scheduled?.riderDivisionRegion || ""),
+    scheduledRegion: clean(scheduled?.region || scheduled?.coast || ""),
+    scheduledSession: clean(scheduled?.session || scheduled?.sessionName || ""),
+    scheduledEventName: clean(scheduled?.name || ""),
+    scheduledEventTypeDetail: clean(scheduled?.eventTypeDetail || scheduled?.eventTypeName || ""),
+    scheduledDivision: clean(scheduled?.division || scheduled?.riderClass || scheduled?.className || ""),
     scoringPhase: phase,
     riderName: clean(record.riderName || record.athleteName || rider?.name || "Unknown athlete"),
+    riderClass: clean(record.riderClass || record.athleteClass || rider?.primarySeries || rider?.class || rider?.riderClass || ""),
+    athleteClass: clean(record.athleteClass || rider?.primarySeries || rider?.class || rider?.riderClass || ""),
+    riderDivisionRegion: clean(record.riderDivisionRegion || rider?.divisionRegion || rider?.riderDivisionRegion || rider?.region || ""),
     riderNumber: clean(record.riderNumber || rider?.number),
     manufacturer: clean(record.manufacturer || rider?.manufacturer || "Unknown Manufacturer"),
     riderRaceTeam: clean(savedRaceTeam),
@@ -881,8 +892,8 @@ function pointsRaceKind(value) {
     if (phaseKey) return phaseKey.includes("sprint") ? "f1Sprint" : "f1";
     return key.includes("sprint") ? "f1Sprint" : "f1";
   }
-  if (key === "supercross") return "supercross";
-  if (key === "motocross") return "motocross";
+  if (key === "supercross" || key.includes("supercross")) return "supercross";
+  if (key === "motocross" || key.includes("motocross")) return "motocross";
   if (["smx", "supermotocross", "smxplayoffs", "supermotocrossplayoffs"].includes(key)) return "smx";
   return "";
 }
@@ -958,28 +969,59 @@ function supercrossRiderKey(record) {
   return pointsRaceRiderKey(record);
 }
 
+function parseSupercrossRegionTags(value) {
+  const text = clean(value);
+  const key = norm(text);
+  if (!key) return [];
+  const hasEast = /east|eastern/.test(key);
+  const hasWest = /west|western/.test(key);
+  if ((hasEast && hasWest) || /^(?:both|combined|ew|showdown)$/.test(key) || key.includes("showdown")) {
+    return ["east", "west"];
+  }
+  if (hasEast) return ["east"];
+  if (hasWest) return ["west"];
+  return [];
+}
+
 function supercrossRecordRegions(record) {
-  const explicit = clean(record?.divisionRegion || record?.riderDivisionRegion || record?.region);
-  const explicitKey = norm(explicit);
-  if (/^(?:eastwest|westeast|eastandwest|both|combined|ew|showdown)$/.test(explicitKey)) return ["east", "west"];
-  if (explicitKey === "east" || explicitKey === "west") return [explicitKey];
+  // Explicit per-result region fields are authoritative. Older saves may use
+  // a longer value such as "250 East" or "East Coast", not only "East".
+  const explicitFields = [
+    record?.divisionRegion, record?.riderDivisionRegion, record?.region,
+    record?.riderRegion, record?.seriesRegion, record?.classRegion, record?.coast,
+    record?.scheduledDivisionRegion, record?.scheduledRegion
+  ];
+  for (const value of explicitFields) {
+    const tags = parseSupercrossRegionTags(value);
+    if (tags.length) return tags;
+  }
 
-  // Some older score rows store the region in the class label rather than in
-  // divisionRegion (for example, "250 East" / "250 West").
-  const division = clean(record?.division || record?.riderClass);
-  const divisionKey = norm(division);
-  const divisionMarker = division.match(/\b(east|west)\b/i);
-  if (/^(?:eastwest|westeast|eastandwest|ew|showdown)$/.test(divisionKey)) return ["east", "west"];
-  if (divisionMarker) return [norm(divisionMarker[1])];
+  // Different generations of LeagueSave results have stored the class label
+  // in either division or riderClass. Check both instead of allowing a generic
+  // "250" division value to mask a more specific "250 East/West" rider class.
+  const classFields = [
+    record?.division, record?.riderClass, record?.athleteClass,
+    record?.class, record?.className, record?.divisionName, record?.scheduledDivision,
+    record?.riderDivision, record?.riderClassName, record?.seriesClass, record?.series
+  ];
+  for (const value of classFields) {
+    const tags = parseSupercrossRegionTags(value);
+    if (tags.length) return tags;
+  }
 
-  // Some imported shared-round rows have no separate divisionRegion field;
-  // the session label itself identifies the combined East/West contribution.
-  const sessionText = [record?.session, record?.scoringPhase, record?.phase, record?.eventName]
-    .filter(Boolean).join(" ");
-  const sessionKey = norm(sessionText);
-  if (/east.*west|west.*east|showdown/.test(sessionKey)) return ["east", "west"];
-  const sessionMarker = sessionText.match(/\b(east|west)\b/i);
-  return sessionMarker ? [norm(sessionMarker[1])] : [];
+  // Imported result sets may encode the region in the session/event label,
+  // including combined East/West Showdown sessions.
+  const sessionFields = [
+    record?.session, record?.sessionName, record?.scoringPhase, record?.phase,
+    record?.eventTypeDetail, record?.eventTypeName, record?.eventName, record?.eventTitle, record?.event,
+    record?.scheduledSession, record?.scheduledEventName, record?.scheduledEventTypeDetail,
+    record?.sessionLabel, record?.heatLabel, record?.raceName
+  ];
+  for (const value of sessionFields) {
+    const tags = parseSupercrossRegionTags(value);
+    if (tags.length) return tags;
+  }
+  return [];
 }
 
 function supercrossRegionKey(record) {
@@ -989,8 +1031,15 @@ function supercrossRegionKey(record) {
 
 function isSupercross250Record(record) {
   if (pointsRaceKind(record) !== "supercross") return false;
-  const division = norm(record?.division || record?.riderClass || "");
-  return /^(?:250|250sx|250east|250west|250sxeast|250sxwest)$/.test(division);
+  const classFields = [record?.division, record?.riderClass, record?.athleteClass, record?.class, record?.className, record?.divisionName];
+  return classFields.some(value => {
+    const division = norm(value);
+    const region = "(?:east|west|eastwest|westeast|ew|showdown)";
+    const classSuffix = "(?:coast|region|class|division)?";
+    return new RegExp(`^(?:250)(?:sx|supercross)?(?:${region})?${classSuffix}$`).test(division)
+      || new RegExp(`^(?:250)(?:${region})(?:sx|supercross)?${classSuffix}$`).test(division)
+      || new RegExp(`^(?:supercross|sx)250(?:${region})?${classSuffix}$`).test(division);
+  });
 }
 
 function supercrossRecordIncludesRegion(record, selectedRegion) {
