@@ -20,6 +20,7 @@
     </a>
     <nav aria-label="Main navigation">
       <a href="#race-results" class="archive-nav-link active" data-view-link="races">Race Results</a>
+      <a href="#championships" class="archive-nav-link" data-view-link="championships">Championships</a>
       <a href="#athlete-history" class="archive-nav-link" data-view-link="athletes">Athlete History</a>
       <a href="#team-history" class="archive-nav-link" data-view-link="teams">Team History</a>
       <a href="#manufacturer-history" class="archive-nav-link" data-view-link="manufacturers">Manufacturer History</a>
@@ -72,6 +73,25 @@
         <div id="raceSummary" class="race-summary"><p class="muted">Loading saved season results…</p></div>
         <div id="raceResults" class="table historical-race-results-table archive-race-table"></div>
         <p id="raceEmpty" class="muted archive-empty" hidden>No scored sessions match the current filters.</p>
+      </section>
+    </section>
+
+    <section id="championships" class="archive-view" hidden>
+      <div class="archive-section-heading">
+        <div><p class="eyebrow">CHAMPIONSHIP DATABASE</p><h2>Championships</h2><p class="muted">View season championship standings, including current-season points as results are added and complete standings from previous seasons.</p></div>
+        <span id="championshipSeasonLabel" class="archive-live-label"><span></span> LeagueSave standings</span>
+      </div>
+      <section class="panel archive-filter-panel">
+        <div class="archive-filter-grid archive-championship-filter-grid">
+          <label>Season<select id="championshipSeason" aria-label="Championship season"></select></label>
+          <label>Series<select id="championshipSeries" aria-label="Championship series"><option value="">All series</option></select></label>
+          <label>Class / Division<select id="championshipDivision" aria-label="Championship class or division"><option value="">All classes</option></select></label>
+        </div>
+      </section>
+      <section class="panel archive-results-panel">
+        <div id="championshipSummary" class="race-summary"><p class="muted">Loading championship standings…</p></div>
+        <div id="championshipTable" class="table archive-championship-table"></div>
+        <p id="championshipEmpty" class="muted archive-empty" hidden>No championship points are recorded for these filters.</p>
       </section>
     </section>
 

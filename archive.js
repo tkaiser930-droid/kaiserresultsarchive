@@ -1205,6 +1205,83 @@ function raceResultTable(records, selectedAthlete = null, sourceYear = "", champ
   return `<table><thead><tr><th>Position</th>${pointsHeaders}<th></th><th>Athlete</th><th>Manufacturer</th><th>Race Team</th><th>Bonuses</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
+function championshipSeriesLabel(record) {
+  const series = clean(record.series || record.riderClass || record.division || "Other");
+  const kind = pointsRaceKind(record);
+  if (kind === "motogp" || kind === "motogpSprint") return "MotoGP";
+  if (kind === "f1" || kind === "f1Sprint") return "F1";
+  if (kind === "mxgp" || kind === "mxgpQualifyingRace") return "MXGP";
+  if (kind === "tripleCrownSeries") return "Triple Crown Series";
+  if (kind === "supercross" || kind === "motocross" || kind === "smx") return series;
+  return series;
+}
+
+function championshipDivisionLabel(record) {
+  return clean(record.division || record.riderClass || record.series || "Overall");
+}
+
+function renderChampionshipFilters() {
+  if (!state.database) return;
+  const season = Number($("championshipSeason").value || state.selectedYear);
+  const valid = asArray(state.database.scores).map(record => enrichScore(record, state.database))
+    .filter(record => isPointsRaceRecord(record) && Number(record.seasonYear || state.database.seasonYear) === season);
+  const series = [...new Set(valid.map(championshipSeriesLabel))].sort((a, b) => {
+    const ai = seriesOrder.findIndex(value => norm(value) === norm(a));
+    const bi = seriesOrder.findIndex(value => norm(value) === norm(b));
+    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.localeCompare(b);
+  });
+  const selectedSeries = $("championshipSeries").value;
+  fillSelect($("championshipSeries"), series.map(value => ({ value, label: value })), "All series", selectedSeries);
+  const selected = $("championshipSeries").value;
+  const divisions = [...new Set(valid.filter(record => !selected || norm(championshipSeriesLabel(record)) === norm(selected)).map(championshipDivisionLabel))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  fillSelect($("championshipDivision"), divisions.map(value => ({ value, label: value })), "All classes", $("championshipDivision").value);
+}
+
+function renderChampionships() {
+  if (!state.database) return;
+  const year = Number($("championshipSeason").value || state.selectedYear);
+  const seriesFilter = $("championshipSeries").value;
+  const divisionFilter = $("championshipDivision").value;
+  const groups = groupScores(state.database).filter(group => group.year === year && isPointsRaceGroup(group)
+    && (!seriesFilter || norm(championshipSeriesLabel(group)) === norm(seriesFilter))
+    && (!divisionFilter || norm(championshipDivisionLabel(group)) === norm(divisionFilter)));
+  const championshipGroups = new Map();
+  for (const group of groups) {
+    const kind = pointsRaceKind(group);
+    const key = `${norm(championshipSeriesLabel(group))}|${norm(championshipDivisionLabel(group))}|${isMotoGPPointsKind(kind) ? "motogp" : isF1PointsKind(kind) ? "f1" : isMxgpPointsKind(kind) ? "mxgp" : kind}`;
+    const current = championshipGroups.get(key);
+    if (!current || compareGroups(group, current) < 0) championshipGroups.set(key, group);
+  }
+  const standings = [];
+  for (const group of championshipGroups.values()) {
+    const totals = buildRaceChampionshipTotals(state.database, group);
+    if (!(totals instanceof Map)) continue;
+    const latestByRider = new Map();
+    for (const candidate of groups.filter(item => norm(championshipSeriesLabel(item)) === norm(championshipSeriesLabel(group)) && norm(championshipDivisionLabel(item)) === norm(championshipDivisionLabel(group)))) {
+      for (const record of candidate.records) {
+        const key = pointsRaceRiderKey(record);
+        const prior = latestByRider.get(key);
+        if (!prior || compareGroups(candidate, prior.group) < 0) latestByRider.set(key, { record, group: candidate });
+      }
+    }
+    const rows = [...totals.entries()].map(([key, points]) => ({ key, points: Number(points) || 0, record: latestByRider.get(key)?.record }))
+      .filter(row => row.record)
+      .sort((a, b) => b.points - a.points || a.key.localeCompare(b.key));
+    rows.forEach((row, index) => standings.push({ ...row, place: index + 1, series: championshipSeriesLabel(group), division: championshipDivisionLabel(group) }));
+  }
+  standings.sort((a, b) => norm(a.series).localeCompare(norm(b.series)) || norm(a.division).localeCompare(norm(b.division)) || a.place - b.place);
+  const current = year === Number(state.activeYear);
+  $("championshipSeasonLabel").innerHTML = `<span></span> ${current ? "Current season" : "Historical season"} · ${year}`;
+  $("championshipSummary").innerHTML = `<div><h3>${esc(year)} Championship Standings</h3><div class="race-meta">${current ? "Current season · updates as LeagueSave results are recorded" : "Completed historical season"}</div></div><span class="race-count">${standings.length.toLocaleString()} classified standings</span>`;
+  $("championshipTable").innerHTML = standings.length ? `<table><thead><tr><th>Position</th><th>Points</th><th></th><th>Athlete</th><th>Manufacturer</th><th>Race Team</th><th>Series</th><th>Class / Division</th></tr></thead><tbody>${standings.map(row => {
+    const record = row.record;
+    const nameButton = `<button type="button" class="archive-athlete-link" data-open-athlete="${esc(record.riderId || "")}" data-open-athlete-name="${esc(record.riderName)}" data-open-athlete-class="${esc(record.division || record.riderClass || "")}" data-open-athlete-year="${year}">${numberPlate(record)}<span>${esc(record.riderName || "Unknown athlete")}</span></button>`;
+    return `<tr><td>${ordinalPlace(row.place)}</td><td class="archive-supercross-championship-points">${row.points}</td><td class="historical-race-color-cell"><span class="archive-team-stripe" style="--historic-team-color:${esc(teamColor(record))}"></span></td><td><div class="archive-race-athlete">${nameButton}</div></td><td>${manufacturerBadge(record.manufacturer)}</td><td>${esc(record.riderRaceTeam || "—")}</td><td>${esc(row.series)}</td><td>${esc(row.division)}</td></tr>`;
+  }).join("")}</tbody></table>` : "";
+  $("championshipEmpty").hidden = standings.length > 0;
+}
+
 function fillSelect(select, options, placeholder, selected = "") {
   const current = String(selected || "");
   select.replaceChildren();
@@ -2130,6 +2207,7 @@ async function changeRaceSeason(year, force = false) {
   state.athletes = database.athletes;
   $("raceSeason").value = String(year);
   $("athleteSeason").value = String(year);
+  if ($("championshipSeason") && !$("championshipSeason").value) $("championshipSeason").value = String(year);
   renderMetrics(database);
   renderRaceFilters(false);
   renderAthleteSeriesFilter();
@@ -2150,6 +2228,7 @@ async function initializeArchive() {
     const options = years.map(year => ({ value: String(year), label: `${year}${year === state.activeYear ? " · Current" : ""}` }));
     fillSelect($("raceSeason"), options, "");
     fillSelect($("athleteSeason"), options, "");
+    fillSelect($("championshipSeason"), options, "", String(state.activeYear));
     let defaultYear = years.includes(state.activeYear) ? state.activeYear : years[0];
     let database = await loadSeason(defaultYear);
     // A current season can exist before the first scoring session has been recorded.
@@ -2161,7 +2240,7 @@ async function initializeArchive() {
       }
     }
     await changeRaceSeason(defaultYear);
-    const hashViews = { "#race-results": "races", "#athlete-history": "athletes", "#team-history": "teams", "#manufacturer-history": "manufacturers" };
+    const hashViews = { "#race-results": "races", "#championships": "championships", "#athlete-history": "athletes", "#team-history": "teams", "#manufacturer-history": "manufacturers" };
     if (hashViews[location.hash]) await switchView(hashViews[location.hash]);
     $("metricSeasons").textContent = years.length.toLocaleString();
     if (defaultYear !== state.activeYear) setStatus(`Connected · Showing latest scored season ${defaultYear}; ${state.activeYear} is ready for new results`, "connected");
@@ -2172,13 +2251,21 @@ async function initializeArchive() {
 }
 
 async function switchView(view) {
-  const allowed = ["races", "athletes", "teams", "manufacturers"];
+  const allowed = ["races", "championships", "athletes", "teams", "manufacturers"];
   state.activeView = allowed.includes(view) ? view : "races";
   $("race-results").hidden = state.activeView !== "races";
+  $("championships").hidden = state.activeView !== "championships";
   $("athlete-history").hidden = state.activeView !== "athletes";
   $("team-history").hidden = state.activeView !== "teams";
   $("manufacturer-history").hidden = state.activeView !== "manufacturers";
   document.querySelectorAll("[data-view-link]").forEach(link => link.classList.toggle("active", link.dataset.viewLink === state.activeView));
+  if (state.activeView === "championships") {
+    if (!$("championshipSeason").value) $("championshipSeason").value = String(state.selectedYear);
+    const year = Number($("championshipSeason").value);
+    if (!state.database || state.selectedYear !== year) await changeRaceSeason(year);
+    renderChampionshipFilters();
+    renderChampionships();
+  }
   if (state.activeView === "athletes") {
     if (!state.database) return;
     $("athleteSeason").value = String(state.selectedYear);
@@ -2210,6 +2297,12 @@ function bindEvents() {
     } catch (error) { setStatus(error.message, "error"); }
   });
   $("athleteSeries").addEventListener("change", renderAthletes);
+  $("championshipSeason").addEventListener("change", async () => {
+    try { await changeRaceSeason(Number($("championshipSeason").value)); renderChampionshipFilters(); renderChampionships(); }
+    catch (error) { setStatus(error.message, "error"); }
+  });
+  $("championshipSeries").addEventListener("change", () => { renderChampionshipFilters(); renderChampionships(); });
+  $("championshipDivision").addEventListener("change", renderChampionships);
   $("athleteSearch").addEventListener("input", renderAthletes);
   bindEntityHistoryPage("teams");
   bindEntityHistoryPage("manufacturers");
@@ -2225,8 +2318,10 @@ function bindEvents() {
       const options = seasonYears().map(year => ({ value: String(year), label: `${year}${year === state.activeYear ? " · Current" : ""}` }));
       fillSelect($("raceSeason"), options, "", String(state.selectedYear || state.activeYear));
       fillSelect($("athleteSeason"), options, "", String(state.selectedYear || state.activeYear));
+      fillSelect($("championshipSeason"), options, "", String(state.selectedYear || state.activeYear));
       await changeRaceSeason(state.selectedYear || state.activeYear, true);
-      if (state.activeView === "teams" || state.activeView === "manufacturers") {
+      if (state.activeView === "championships") { renderChampionshipFilters(); renderChampionships(); }
+      else if (state.activeView === "teams" || state.activeView === "manufacturers") {
         await switchView(state.activeView);
       } else {
         setStatus("Connected · refreshed from the latest LeagueSave base and overrides", "connected");

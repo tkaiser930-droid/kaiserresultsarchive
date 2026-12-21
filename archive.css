@@ -93,3 +93,7 @@ body{background-color:#0c0d12;background-image:linear-gradient(180deg,rgba(7,8,1
 
 /* Athlete History uses the same corrected manufacturer/team identity stripe as Race Results. */
 .archive-history-brand-cell{display:inline-flex;align-items:center;gap:8px;min-width:150px;white-space:nowrap}.archive-history-brand-cell .archive-team-stripe{width:7px;height:30px;flex:0 0 7px}.archive-history-brand-cell .archive-manufacturer{min-height:28px;padding:4px 7px}.archive-profile-results table{min-width:1120px}
+
+/* Championships view */
+.archive-championship-filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.archive-championship-table{max-height:680px}.archive-championship-table table{min-width:1040px}.archive-championship-table td:nth-child(2){font-weight:900;color:#f0d18a;font-variant-numeric:tabular-nums}.archive-championship-table tbody tr:hover{background:#ffffff08}
+@media(max-width:620px){.archive-championship-filter-grid{grid-template-columns:1fr}}
