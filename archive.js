@@ -1614,6 +1614,176 @@ function buildSupercrossRegionalChampionshipTotals(database, year, selectedRegio
   return totals;
 }
 
+// Championship tie-breaks follow SMX Rule Book 1.9.7. Supercross counts
+// Main Event and Triple Crown Overall finishes; Motocross counts each moto;
+// SMX counts only SMX Finals overall finishes (not the regular-season seed).
+function isDisqualifiedPointsRaceResult(record) {
+  const disqualifiedFlags = [
+    "disqualified", "isDisqualified", "disqualifiedAtScoring",
+    "riderDisqualifiedAtScoring", "raceDisqualified", "isDQ", "dq", "dsq"
+  ];
+  if (disqualifiedFlags.some(field => record?.[field] === true || norm(record?.[field]) === "true")) return true;
+  const statusFields = [
+    "status", "resultStatus", "finishStatus", "riderStatus", "raceStatus",
+    "classificationStatus", "statusAtScoring", "finishStatusAtScoring",
+    "resultStatusAtScoring", "penaltyStatus", "disqualification", "disqualificationStatus"
+  ];
+  return statusFields.some(field => /(?:^|[^a-z])(?:dq|dsq|disqualified|disqualification)(?:$|[^a-z])/i.test(clean(record?.[field])));
+}
+
+function compareChampionshipResultChronology(a, b) {
+  const aDate = Date.parse(a?.eventDate || "") || 0;
+  const bDate = Date.parse(b?.eventDate || "") || 0;
+  if (aDate !== bDate) return aDate - bDate;
+  const aRound = Number(a?.round || 0);
+  const bRound = Number(b?.round || 0);
+  if (aRound !== bRound) return aRound - bRound;
+  const aMoto = motoPointsOrder(a);
+  const bMoto = motoPointsOrder(b);
+  if (aMoto !== bMoto) return aMoto - bMoto;
+  const aRecorded = Date.parse(a?.recordedAt || "") || 0;
+  const bRecorded = Date.parse(b?.recordedAt || "") || 0;
+  if (aRecorded !== bRecorded) return aRecorded - bRecorded;
+  return norm(a?.event).localeCompare(norm(b?.event));
+}
+
+function championshipTieBreakStatsFromResults(resultsByRiderAndSession) {
+  const results = [...resultsByRiderAndSession.values()];
+  let latestSessionKey = "";
+  let latestRecord = null;
+  for (const result of results) {
+    if (!latestRecord || compareChampionshipResultChronology(result.record, latestRecord) > 0) {
+      latestRecord = result.record;
+      latestSessionKey = result.sessionKey;
+    }
+  }
+
+  const statsByRider = new Map();
+  for (const result of results) {
+    const stats = statsByRider.get(result.riderKey) || {
+      finishes: Array(101).fill(0),
+      lastRacePlace: null
+    };
+    if (Number.isInteger(result.place) && result.place > 0 && result.place < stats.finishes.length) {
+      stats.finishes[result.place] += 1;
+      if (result.sessionKey === latestSessionKey
+        && (stats.lastRacePlace === null || result.place < stats.lastRacePlace)) {
+        stats.lastRacePlace = result.place;
+      }
+    }
+    statsByRider.set(result.riderKey, stats);
+  }
+  return statsByRider;
+}
+
+function buildRaceChampionshipTieBreakers(database, selectedGroup) {
+  if (!isPointsRaceGroup(selectedGroup)) return null;
+  const kind = pointsRaceKind(selectedGroup);
+  if (!['supercross', 'motocross', 'smx'].includes(kind)) return null;
+  const selectedDivision = norm(selectedGroup.division);
+  const selectedSeries = norm(selectedGroup.series);
+  const selectedRegionsByRider = kind === "supercross" ? new Map(asArray(selectedGroup.records)
+    .filter(isSupercross250Record)
+    .map(record => [pointsRaceRiderKey(record), supercrossRegionKey(record)])
+    .filter(([riderKey]) => riderKey)) : new Map();
+  const resultsByRiderAndSession = new Map();
+
+  for (const original of databaseScoresForYearDivision(database, selectedGroup.year, selectedDivision)) {
+    const record = enrichScore(original, database);
+    if (!isPointsRaceRecord(record)) continue;
+    if (Number(record.seasonYear || database.seasonYear) !== Number(selectedGroup.year)) continue;
+    if (norm(record.division || record.riderClass) !== selectedDivision) continue;
+    if (selectedSeries && norm(record.series) && norm(record.series) !== selectedSeries) continue;
+    const recordKind = pointsRaceKind(record);
+    if (!samePointsChampionshipKind(recordKind, kind)) continue;
+    const riderKey = pointsRaceRiderKey(record);
+    if (!riderKey) continue;
+    if (kind === "supercross" && isSupercross250Record(record) && selectedRegionsByRider.has(riderKey)) {
+      const selectedRegion = selectedRegionsByRider.get(riderKey);
+      if (selectedRegion && supercrossRegionKey(record) !== selectedRegion) continue;
+    }
+    if (!pointsRaceRecordIsThroughSelectedSession(record, selectedGroup, kind)) continue;
+    if (isDisqualifiedPointsRaceResult(record)) continue;
+
+    const points = pointsRacePointsForRecord(record, recordKind);
+    const place = Number(record.place);
+    if (points === null || !Number.isInteger(place) || place < 1 || place > 100) continue;
+    const sessionKey = pointsRaceSessionKey(record, recordKind);
+    const resultKey = `${riderKey}|${sessionKey}`;
+    const previous = resultsByRiderAndSession.get(resultKey);
+    if (previous === undefined || points > previous.points || (points === previous.points && place < previous.place)) {
+      resultsByRiderAndSession.set(resultKey, { riderKey, sessionKey, record, points, place });
+    }
+  }
+  return championshipTieBreakStatsFromResults(resultsByRiderAndSession);
+}
+
+function buildSupercrossRegionalChampionshipTieBreakers(database, year, selectedRegion) {
+  const region = norm(selectedRegion);
+  if (!database || !["east", "west"].includes(region)) return new Map();
+  const riderRegions = buildSupercrossRiderPrimaryRegions(database, year);
+  const useCurrentProfiles = Number(year) === Number(database.seasonYear);
+  const resultsByRiderAndSession = new Map();
+  for (const original of asArray(database.scores)) {
+    const record = enrichScore(original, database);
+    if (Number(record.seasonYear || database.seasonYear) !== Number(year)) continue;
+    if (!isPointsRaceRecord(record) || !isSupercross250Record(record)) continue;
+    const riderKey = pointsRaceRiderKey(record);
+    if (!riderKey || !supercrossRecordIncludesRegion(record, region, riderRegions.get(riderKey), useCurrentProfiles)) continue;
+    if (isDisqualifiedPointsRaceResult(record)) continue;
+    const points = pointsRacePointsForRecord(record, "supercross");
+    const place = Number(record.place);
+    if (points === null || !Number.isInteger(place) || place < 1 || place > 100) continue;
+    const sessionKey = pointsRaceSessionKey(record, "supercross");
+    const resultKey = `${riderKey}|${sessionKey}`;
+    const previous = resultsByRiderAndSession.get(resultKey);
+    if (previous === undefined || points > previous.points || (points === previous.points && place < previous.place)) {
+      resultsByRiderAndSession.set(resultKey, { riderKey, sessionKey, record, points, place });
+    }
+  }
+  return championshipTieBreakStatsFromResults(resultsByRiderAndSession);
+}
+
+function compareChampionshipTieBreakStats(aStats, bStats) {
+  const aFinishes = aStats?.finishes || [];
+  const bFinishes = bStats?.finishes || [];
+  // The rules say first places, then second places, third places, and so on.
+  for (let place = 1; place < 100; place++) {
+    const aCount = Number(aFinishes[place] || 0);
+    const bCount = Number(bFinishes[place] || 0);
+    if (aCount !== bCount) return bCount - aCount;
+  }
+  // If all finish counts match, the better result in the championship's last
+  // scoring race/session wins. No result in that final session ranks last.
+  const aLast = Number.isInteger(aStats?.lastRacePlace) ? aStats.lastRacePlace : Number.MAX_SAFE_INTEGER;
+  const bLast = Number.isInteger(bStats?.lastRacePlace) ? bStats.lastRacePlace : Number.MAX_SAFE_INTEGER;
+  if (aLast !== bLast) return aLast < bLast ? -1 : 1;
+  return 0;
+}
+
+function sortChampionshipStandingRows(rows, tieBreakers = null) {
+  const sorted = asArray(rows).slice().sort((a, b) => {
+    const aPoints = Number(a.points) || 0;
+    const bPoints = Number(b.points) || 0;
+    if (aPoints !== bPoints) return bPoints - aPoints;
+    if (tieBreakers instanceof Map) {
+      const tieBreak = compareChampionshipTieBreakStats(tieBreakers.get(a.key), tieBreakers.get(b.key));
+      if (tieBreak) return tieBreak;
+    }
+    return String(a.key || "").localeCompare(String(b.key || ""));
+  });
+  let currentPlace = 0;
+  let previous = null;
+  return sorted.map((row, index) => {
+    const sameOfficialRank = tieBreakers instanceof Map && previous
+      && Number(previous.points || 0) === Number(row.points || 0)
+      && compareChampionshipTieBreakStats(tieBreakers.get(previous.key), tieBreakers.get(row.key)) === 0;
+    if (!sameOfficialRank) currentPlace = index + 1;
+    previous = row;
+    return { ...row, place: currentPlace };
+  });
+}
+
 function sortChampionshipResults(records, sortMode = "race", championshipTotals = null) {
   const mode = sortMode === "championship" ? "championship" : "race";
   return asArray(records).map((record, index) => ({ record, index })).sort((a, b) => {
@@ -1780,13 +1950,12 @@ function renderChampionships() {
       }
     }
     const totals = buildSupercrossRegionalChampionshipTotals(state.database, year, selectedRegion);
-    const rows = [...totals.entries()]
+    const tieBreakers = buildSupercrossRegionalChampionshipTieBreakers(state.database, year, selectedRegion);
+    const rows = sortChampionshipStandingRows([...totals.entries()]
       .map(([key, points]) => ({ key, points: Number(points) || 0, record: latestByRider.get(key)?.record }))
-      .filter(row => row.record)
-      .sort((a, b) => b.points - a.points || a.key.localeCompare(b.key));
-    rows.forEach((row, index) => standings.push({
+      .filter(row => row.record), tieBreakers);
+    rows.forEach(row => standings.push({
       ...row,
-      place: index + 1,
       series: "Supercross",
       division: selectedRegion === "east" ? "250 East" : "250 West"
     }));
@@ -1813,12 +1982,12 @@ function renderChampionships() {
     for (const group of championshipGroups.values()) {
       const totals = buildRaceChampionshipTotals(state.database, group);
       if (!(totals instanceof Map)) continue;
+      const tieBreakers = buildRaceChampionshipTieBreakers(state.database, group);
       const championshipKey = `${norm(championshipSeriesLabel(group))}|${norm(championshipDivisionLabel(group))}`;
       const latestByRider = latestByChampionship.get(championshipKey) || new Map();
-      const rows = [...totals.entries()].map(([key, points]) => ({ key, points: Number(points) || 0, record: latestByRider.get(key)?.record }))
-        .filter(row => row.record)
-        .sort((a, b) => b.points - a.points || a.key.localeCompare(b.key));
-      rows.forEach((row, index) => standings.push({ ...row, place: index + 1, series: championshipSeriesLabel(group), division: championshipDivisionLabel(group) }));
+      const rows = sortChampionshipStandingRows([...totals.entries()].map(([key, points]) => ({ key, points: Number(points) || 0, record: latestByRider.get(key)?.record }))
+        .filter(row => row.record), tieBreakers);
+      rows.forEach(row => standings.push({ ...row, series: championshipSeriesLabel(group), division: championshipDivisionLabel(group) }));
     }
   }
 
