@@ -349,6 +349,8 @@ function enrichScore(record, database) {
     riderDivisionRegion: clean(record.riderDivisionRegion || ""),
     athleteDivisionRegion: clean(rider?.divisionRegion || rider?.riderDivisionRegion || rider?.region || ""),
     athletePrimarySeries: clean(rider?.primarySeries || rider?.class || rider?.riderClass || ""),
+    athleteSecondarySeries: asArray(rider?.secondarySeries).map(value => clean(value)).filter(Boolean),
+    athleteSupercross250Region: clean(rider?.supercross250Region || rider?.sx250Region || rider?.divisionRegion250 || rider?.riderDivisionRegion250 || ""),
     riderNumber: clean(record.riderNumber || rider?.number),
     manufacturer: clean(record.manufacturer || rider?.manufacturer || "Unknown Manufacturer"),
     riderRaceTeam: clean(savedRaceTeam),
@@ -1046,18 +1048,24 @@ function supercrossRegionKey(record) {
 
 function isSupercross250Record(record) {
   if (pointsRaceKind(record) !== "supercross") return false;
-  const classFields = [
-    record?.division, record?.riderClass, record?.athleteClass, record?.class,
-    record?.className, record?.divisionName, record?.scheduledDivision,
+  // Saved division/schedule fields describe the scored entry. Enriched
+  // riderClass/athleteClass may fall back to the athlete's primary class, so
+  // they must not turn a 450 result into a 250 result (or vice versa).
+  const savedClassFields = [
+    record?.division, record?.scheduledDivision,
+    record?.savedRiderClass, record?.savedAthleteClass,
+    record?.class, record?.className, record?.divisionName,
     record?.riderDivision, record?.riderClassName, record?.seriesClass
   ];
-  return classFields.some(value => {
+  const explicitCategory = savedClassFields.find(value => /(?:250|450)/.test(norm(value)));
+  if (explicitCategory) {
+    const key = norm(explicitCategory);
+    return key.includes("250") && !key.includes("450");
+  }
+  // Compatibility fallback for older score rows that never saved a division.
+  return [record?.riderClass, record?.athleteClass].some(value => {
     const division = norm(value);
-    const region = "(?:eastwest|westeast|east|west|ew|showdown)";
-    const classSuffix = "(?:coast|region|class|division|showdown)?";
-    return new RegExp(`^(?:250)(?:sx|supercross)?(?:${region})?${classSuffix}$`).test(division)
-      || new RegExp(`^(?:250)(?:${region})(?:sx|supercross)?${classSuffix}$`).test(division)
-      || new RegExp(`^(?:supercross|sx)250(?:${region})?${classSuffix}$`).test(division);
+    return division.includes("250") && !division.includes("450");
   });
 }
 
@@ -1103,27 +1111,82 @@ function supercrossEventRegions(record) {
   return [];
 }
 
-function supercrossRiderPrimaryRegion(record, includeCurrentProfile = true) {
-  // A rider belongs to one coast for the season. Prefer saved rider/profile
-  // assignment fields over the event's region, which can be East/West for a
-  // shared Showdown.
-  const riderFields = [
-    record?.riderDivisionRegion,
-    record?.savedAthleteClass,
-    record?.savedRiderClass,
-    record?.primarySeries
+function hasSupercross250ClassMarker(value) {
+  const key = norm(value);
+  return key.includes("250") && !key.includes("450");
+}
+
+function supercross250ProfileRegion(athlete) {
+  if (!athlete || typeof athlete !== "object") return "";
+
+  // Prefer a field explicitly attached to the 250 Supercross classification.
+  // A rider can race 450 on the East coast while contesting 250 West, so a
+  // generic athlete divisionRegion must never override 250-specific data.
+  const explicit250RegionFields = [
+    athlete.supercross250Region, athlete.sx250Region,
+    athlete.divisionRegion250, athlete.riderDivisionRegion250,
+    athlete.classRegions?.["250"], athlete.classRegions?.["250SX"],
+    athlete.divisionRegions?.["250"], athlete.seriesRegions?.["250"]
   ];
-  if (includeCurrentProfile) {
-    riderFields.unshift(
-      record?.athleteDivisionRegion,
-      record?.athletePrimarySeries,
-      record?.athleteClass,
-      record?.riderClass
-    );
-  }
-  for (const value of riderFields) {
+  for (const value of explicit250RegionFields) {
     const regions = parseSupercrossRegionTags(value);
     if (regions.length === 1) return regions[0];
+  }
+
+  const primaryClass = athlete.primarySeries || athlete.class || athlete.riderClass || "";
+  const secondaryClasses = asArray(athlete.secondarySeries);
+  const classCandidates = [primaryClass, ...secondaryClasses];
+
+  // A coast written directly into a class name is class-specific and safe to
+  // use even when the rider's primary class is 450.
+  for (const value of classCandidates) {
+    if (!hasSupercross250ClassMarker(value)) continue;
+    const regions = parseSupercrossRegionTags(value);
+    if (regions.length === 1) return regions[0];
+  }
+
+  return "";
+}
+
+function supercross250ProfileFallbackRegion(athlete) {
+  if (!athlete || typeof athlete !== "object") return "";
+  const primaryClass = athlete.primarySeries || athlete.class || athlete.riderClass || "";
+  // This is only a fallback for 250 riders with no single-coast result row.
+  // Result-derived 250 coast assignment always takes precedence.
+  if (!hasSupercross250ClassMarker(primaryClass)) return "";
+  for (const value of [athlete.riderDivisionRegion, athlete.divisionRegion, athlete.region]) {
+    const regions = parseSupercrossRegionTags(value);
+    if (regions.length === 1) return regions[0];
+  }
+  return "";
+}
+
+function supercrossRiderPrimaryRegion(record, includeCurrentProfile = true) {
+  // Score-row assignment fields are tied to this rider's saved class entry and
+  // therefore take precedence over schedule/event coast metadata.
+  const riderAssignment = parseSupercrossRegionTags(record?.riderDivisionRegion);
+  if (riderAssignment.length === 1) return riderAssignment[0];
+
+  // Only class labels that explicitly identify the 250 category can assign a
+  // 250 regional championship. A 450 East/West label must not classify the
+  // same rider's separate 250 entry.
+  const savedClassFields = [record?.savedRiderClass, record?.savedAthleteClass, record?.primarySeries];
+  for (const value of savedClassFields) {
+    if (!hasSupercross250ClassMarker(value)) continue;
+    const regions = parseSupercrossRegionTags(value);
+    if (regions.length === 1) return regions[0];
+  }
+
+  if (includeCurrentProfile) {
+    const profileRegion = supercross250ProfileRegion({
+      primarySeries: record?.athletePrimarySeries || record?.athleteClass || "",
+      class: record?.athleteClass || "",
+      secondarySeries: record?.athleteSecondarySeries,
+      divisionRegion: record?.athleteDivisionRegion,
+      riderDivisionRegion: record?.athleteRiderDivisionRegion,
+      supercross250Region: record?.athleteSupercross250Region
+    });
+    if (profileRegion) return profileRegion;
   }
   return "";
 }
@@ -1132,17 +1195,7 @@ function buildSupercrossRiderPrimaryRegions(database, year) {
   const regionsByRider = new Map();
   const inferredByRider = new Map();
   const useCurrentProfiles = Number(year) === Number(database?.seasonYear);
-  const profileRegion = athlete => {
-    const fields = [
-      athlete?.divisionRegion, athlete?.riderDivisionRegion, athlete?.region,
-      athlete?.primarySeries, athlete?.class, athlete?.riderClass
-    ];
-    for (const value of fields) {
-      const regions = parseSupercrossRegionTags(value);
-      if (regions.length === 1) return regions[0];
-    }
-    return "";
-  };
+  const profileRegion = athlete => supercross250ProfileRegion(athlete);
 
   // Current-season athlete records are the strongest source. For historical
   // seasons, use the saved result metadata instead of today's rider profile.
@@ -1182,6 +1235,35 @@ function buildSupercrossRiderPrimaryRegions(database, year) {
     const westRounds = inferred.west.size;
     if (eastRounds || westRounds) {
       regionsByRider.set(riderKey, eastRounds === westRounds ? inferred.firstRegion : (eastRounds > westRounds ? "east" : "west"));
+    }
+  }
+
+  // Only use the profile's generic divisionRegion as a last resort for riders
+  // who have no single-coast 250 result. If the rider has a 450 result on the
+  // opposite coast, that generic profile region belongs to the 450 entry and
+  // is not safe to apply to the 250 championship.
+  if (useCurrentProfiles) {
+    const fourFiftyRegionsByRider = new Map();
+    for (const original of asArray(database?.scores)) {
+      const record = enrichScore(original, database);
+      if (Number(record.seasonYear || database?.seasonYear) !== Number(year)) continue;
+      if (!isPointsRaceRecord(record) || pointsRaceKind(record) !== "supercross" || isSupercross250Record(record)) continue;
+      const riderKey = pointsRaceRiderKey(record);
+      if (!riderKey) continue;
+      const regions = supercrossEventRegions(record);
+      if (regions.length !== 1) continue;
+      if (!fourFiftyRegionsByRider.has(riderKey)) fourFiftyRegionsByRider.set(riderKey, new Set());
+      fourFiftyRegionsByRider.get(riderKey).add(regions[0]);
+    }
+
+    for (const athlete of asArray(database?.athletes)) {
+      const riderKey = norm(athlete?.name || athlete?.riderName);
+      if (!riderKey || regionsByRider.has(riderKey)) continue;
+      const fallbackRegion = supercross250ProfileFallbackRegion(athlete);
+      if (!fallbackRegion) continue;
+      const fourFiftyRegions = fourFiftyRegionsByRider.get(riderKey) || new Set();
+      const conflictsWith450 = [...fourFiftyRegions].some(region => region !== fallbackRegion);
+      if (!conflictsWith450) regionsByRider.set(riderKey, fallbackRegion);
     }
   }
   return regionsByRider;
