@@ -33,6 +33,8 @@ client += `\nglobalThis.__supercrossTests = {
   buildSupercrossRiderPrimaryRegions,
   isSupercross250Record,
   buildSupercrossRegionalChampionshipTotals,
+  buildSupercrossRiderPrimaryRegions,
+  usesCurrentAthleteProfiles,
   enrichScore
 };\n`;
 const context = vm.createContext({ console });
@@ -152,8 +154,23 @@ for (let index = 0; index < east2024Rounds.length; index++) {
   });
 }
 const east2024Database = {
-  seasonYear: 2026, athletes: [], schedule: east2024Schedule, scores: east2024Scores
+  // A real archive season file has seasonYear === the historical year being
+  // viewed. Today's profile may have moved both riders to 250 West; that must
+  // not overwrite the archived 2024 East championship classification.
+  seasonYear: 2024,
+  sourceDiagnostics: { activeYear: 2027 },
+  athletes: [
+    { id: "tom-vialle", name: "Tom Vialle", primarySeries: "250 West" },
+    { id: "haiden-deegan", name: "Haiden Deegan", primarySeries: "250 West" }
+  ],
+  schedule: east2024Schedule,
+  scores: east2024Scores
 };
+assert.equal(api.usesCurrentAthleteProfiles(east2024Database, 2024), false,
+  "archived seasons must not use current athlete profile assignments even when the selected database seasonYear matches");
+const east2024Regions = api.buildSupercrossRiderPrimaryRegions(east2024Database, 2024);
+assert.equal(east2024Regions.get("tomvialle"), "east", "Tom Vialle's archived 2024 East results override his newer profile coast");
+assert.equal(east2024Regions.get("haidendeegan"), "east", "Haiden Deegan's archived 2024 East results override his newer profile coast");
 const east2024Totals = api.buildSupercrossRegionalChampionshipTotals(east2024Database, 2024, "East");
 assert.equal(east2024Totals.get("tomvialle"), 172, "Tom Vialle's 2024 250 East total is 172 points");
 assert.equal(east2024Totals.get("haidendeegan"), 168, "Haiden Deegan's 2024 250 East total is 168 points");
@@ -284,6 +301,7 @@ assert.equal(api.supercrossRecordIncludesRegion(enrichedProfileRegion, "West"), 
 // points are added to West only and cannot place him in the East standings.
 const eastWestProfileDatabase = {
   seasonYear: 2026,
+  sourceDiagnostics: { activeYear: 2026 },
   athletes: [
     { id: "haiden", name: "Haiden Deegan", primarySeries: "250 West" },
     { id: "east-rider", name: "East Region Rider", primarySeries: "250 East" }
@@ -311,6 +329,7 @@ assert.equal(deeganWest.has("eastregionrider"), false, "East rider does not appe
 // override the region found in their 250 Supercross results.
 const crossCoastDatabase = {
   seasonYear: 2026,
+  sourceDiagnostics: { activeYear: 2026 },
   athletes: [
     { id: "cross-coast", name: "Cross Coast Rider", primarySeries: "450", divisionRegion: "East", secondarySeries: ["250"] },
     { id: "secondary-west", name: "Secondary West Rider", primarySeries: "450", divisionRegion: "East", secondarySeries: ["250 West"] },
@@ -356,6 +375,7 @@ assert.equal(api.buildSupercrossRegionalChampionshipTotals(historicalRegionDatab
 // coast, rather than being duplicated across both championship tables.
 const sharedShowdownDatabase = {
   seasonYear: 2026,
+  sourceDiagnostics: { activeYear: 2026 },
   athletes: [
     { id: "showdown-east-profile", name: "Showdown Only East Profile", primarySeries: "250 East", divisionRegion: "East" },
     { id: "showdown-west-profile", name: "Showdown Only West Profile", primarySeries: "250 West", divisionRegion: "West" }

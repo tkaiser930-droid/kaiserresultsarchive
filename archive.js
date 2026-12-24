@@ -1181,6 +1181,23 @@ function supercrossRiderKey(record) {
   return pointsRaceRiderKey(record);
 }
 
+function usesCurrentAthleteProfiles(database, year) {
+  // The selected database's seasonYear identifies the file being viewed, not
+  // the currently active LeagueSave season. Historical season files naturally
+  // have seasonYear === the requested year, so comparing those two values
+  // incorrectly applies today's athlete coast/class profile to archived
+  // championships (for example, a rider who moved from 250 East to 250 West).
+  const activeYearCandidates = [
+    database?.sourceDiagnostics?.activeYear,
+    database?.activeYear,
+    state.activeYear
+  ];
+  const activeYear = activeYearCandidates
+    .map(value => Number(value))
+    .find(value => Number.isInteger(value) && value >= 2010 && value <= 2099);
+  return activeYear !== undefined && Number(year) === activeYear;
+}
+
 function parseSupercrossRegionTags(value) {
   const text = clean(value);
   const key = norm(text);
@@ -1405,7 +1422,7 @@ function supercrossRiderPrimaryRegion(record, includeCurrentProfile = true) {
 function buildSupercrossRiderPrimaryRegions(database, year) {
   const regionsByRider = new Map();
   const inferredByRider = new Map();
-  const useCurrentProfiles = Number(year) === Number(database?.seasonYear);
+  const useCurrentProfiles = usesCurrentAthleteProfiles(database, year);
   const profileRegion = athlete => supercross250ProfileRegion(athlete);
 
   // Current-season athlete records are the strongest source. For historical
@@ -1801,7 +1818,7 @@ function buildSupercrossRegionalChampionshipTotals(database, year, selectedRegio
   const region = norm(selectedRegion);
   if (!database || !["east", "west"].includes(region)) return new Map();
   const riderRegions = buildSupercrossRiderPrimaryRegions(database, year);
-  const useCurrentProfiles = Number(year) === Number(database.seasonYear);
+  const useCurrentProfiles = usesCurrentAthleteProfiles(database, year);
   const resultsByRiderAndSession = new Map();
   for (const original of asArray(database.scores)) {
     const record = enrichScore(original, database);
@@ -1933,7 +1950,7 @@ function buildSupercrossRegionalChampionshipTieBreakers(database, year, selected
   const region = norm(selectedRegion);
   if (!database || !["east", "west"].includes(region)) return new Map();
   const riderRegions = buildSupercrossRiderPrimaryRegions(database, year);
-  const useCurrentProfiles = Number(year) === Number(database.seasonYear);
+  const useCurrentProfiles = usesCurrentAthleteProfiles(database, year);
   const resultsByRiderAndSession = new Map();
   for (const original of asArray(database.scores)) {
     const record = enrichScore(original, database);
@@ -2149,7 +2166,7 @@ function renderChampionships() {
   let standings = [];
   if (selectedRegional250) {
     const riderRegions = buildSupercrossRiderPrimaryRegions(state.database, year);
-    const useCurrentProfiles = Number(year) === Number(state.database.seasonYear);
+    const useCurrentProfiles = usesCurrentAthleteProfiles(state.database, year);
     const latestByRider = new Map();
     for (const group of groups) {
       for (const record of group.records) {
