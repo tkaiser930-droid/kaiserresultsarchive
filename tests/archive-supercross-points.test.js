@@ -120,23 +120,42 @@ assert.equal(totals.get("ridera"), 57, "Rider A includes rounds 1–3: 25 + 20 +
 assert.equal(totals.get("riderb"), 47, "Rider B includes round 3, where 22nd earns zero");
 assert.equal(totals.get("riderc"), 1, "22nd place scores zero and 21st place scores one");
 
-// 2024 250 East regression: older score rows can omit `division` while
-// retaining `riderClass: 250`. If the schedule lookup resolves the shared
-// event to 450, that schedule field must not override the saved 250 result
-// class or those points disappear from the 250 East championship.
+// 2024 250 East regression: the real archived 2024 schedule stores venue
+// state codes in `region` and has stale/inconsistent `eventTypeDetail` coast
+// labels on several rounds. The published 2024 250SX schedule is authoritative:
+// West = rounds 1–4, 6, 11, 12, 16; East = 5, 7–10, 13, 15; Showdowns = 14, 17.
+// This fixture deliberately mirrors the archive's stored metadata instead of
+// manufacturing clean `divisionRegion: East` values.
 const east2024Rounds = [5, 7, 8, 9, 10, 13, 14, 15, 17];
 const tomViallePlaces2024 = [18, 3, 1, 1, 2, 3, 3, 2, 8];
 const haidenDeeganPlaces2024 = [16, 1, 4, 9, 3, 1, 6, 3, 1];
-const east2024Schedule = east2024Rounds.map(round => ({
+const archived2024ScheduleRows = [
+  [1, "Anaheim 1", "West", "US-CA"],
+  [2, "San Diego", "West", "US-CA"],
+  [3, "Anaheim 2", "West", "US-CA"],
+  [4, "San Antonio", "West", "US-TX"],
+  [5, "Tampa", "East", "US-FL"],
+  [6, "Glendale", "East/West", "US-AZ"],
+  [7, "Detroit", "East", "US-MI"],
+  [8, "Arlington", "West", "US-TX"],
+  [9, "Daytona", "East", "US-FL"],
+  [10, "Indianapolis", "East", "US-IN"],
+  [11, "Seattle", "West", "US-WA"],
+  [12, "Foxborough", "East", "US-MA"],
+  [13, "Baltimore", "East", "US-MD"],
+  [14, "East Rutherford", "East", "US-NJ"],
+  [15, "Pittsburgh", "East/West", "US-PA"],
+  [16, "Denver", "West", "US-CO"],
+  [17, "Salt Lake City", "East/West", "US-UT"]
+];
+const east2024Schedule = archived2024ScheduleRows.map(([round, name, eventTypeDetail, region]) => ({
   id: `east-2024-${round}`,
   series: "SMX",
   round,
-  name: `East Round ${round}`,
+  name,
   eventType: "Supercross",
-  // This is deliberately a conflicting/ambiguous schedule class. The saved
-  // result row's 250 riderClass is the authoritative scored class.
-  division: "450",
-  divisionRegion: "East",
+  eventTypeDetail,
+  region,
   date: `2024-0${Math.min(round, 9)}-01`
 }));
 const east2024Scores = [];
@@ -174,8 +193,48 @@ assert.equal(east2024Regions.get("haidendeegan"), "east", "Haiden Deegan's archi
 const east2024Totals = api.buildSupercrossRegionalChampionshipTotals(east2024Database, 2024, "East");
 assert.equal(east2024Totals.get("tomvialle"), 172, "Tom Vialle's 2024 250 East total is 172 points");
 assert.equal(east2024Totals.get("haidendeegan"), 168, "Haiden Deegan's 2024 250 East total is 168 points");
-assert.equal(api.isSupercross250Record(api.enrichScore(east2024Scores[0], east2024Database)), true,
-  "a saved 250 result stays 250 even when an ambiguous schedule lookup says 450");
+
+// The mapping must override unreliable coast labels in the stored schedule.
+const regionForRound = round => {
+  const row = { riderName: "Map Check", seasonYear: 2024, series: "SMX", eventType: "Supercross", riderClass: "250", round, scoringPhase: "Main Event", scheduledEventId: `east-2024-${round}` };
+  return api.supercrossEventRegions(api.enrichScore(row, east2024Database));
+};
+assert.equal(regionForRound(6).join(","), "west", "2024 Round 6 is West even though the saved schedule labels it East/West");
+assert.equal(regionForRound(8).join(","), "east", "2024 Round 8 is East even though the saved schedule labels it West");
+assert.equal(regionForRound(12).join(","), "west", "2024 Round 12 is West even though the saved schedule labels it East");
+assert.equal(regionForRound(14).join(","), "east,west", "2024 Round 14 is a shared Showdown even though the saved schedule labels it East");
+assert.equal(regionForRound(15).join(","), "east", "2024 Round 15 is East even though the saved schedule labels it East/West");
+for (const round of [1, 2, 3, 4, 6, 11, 12, 16]) {
+  const row = { riderName: "West Map Check", seasonYear: 2024, series: "SMX", eventType: "Supercross", riderClass: "250", round, scoringPhase: "Main Event", scheduledEventId: `east-2024-${round}` };
+  assert.equal(api.supercrossEventRegions(api.enrichScore(row, east2024Database)).join(","), "west", `2024 250SX Round ${round} is West`);
+}
+for (const round of [5, 7, 8, 9, 10, 13, 15]) {
+  const row = { riderName: "East Map Check", seasonYear: 2024, series: "SMX", eventType: "Supercross", riderClass: "250", round, scoringPhase: "Main Event", scheduledEventId: `east-2024-${round}` };
+  assert.equal(api.supercrossEventRegions(api.enrichScore(row, east2024Database)).join(","), "east", `2024 250SX Round ${round} is East`);
+}
+const fourFiftyRound8 = api.enrichScore({
+  riderName: "450 Coast Check", seasonYear: 2024, series: "SMX", eventType: "Supercross",
+  riderClass: "450", round: 8, scoringPhase: "Main Event", scheduledEventId: "east-2024-8"
+}, east2024Database);
+assert.equal(api.supercrossEventRegions(fourFiftyRound8).join(","), "west", "the 2024 250 coast correction does not rewrite 450 event metadata");
+const season2025Round8 = api.supercrossEventRegions({
+  seasonYear: 2025, series: "SMX", eventType: "Supercross", riderClass: "250", round: 8,
+  scheduledEventTypeDetail: "West"
+});
+assert.equal(season2025Round8.join(","), "west", "the 2024 round map does not affect other seasons");
+
+// A saved 250 score still wins over a conflicting class marker on a linked
+// schedule entry; this is separate from the season-specific coast mapping.
+const conflictingClassDatabase = {
+  seasonYear: 2024,
+  schedule: [{ id: "class-conflict", series: "SMX", round: 17, eventType: "Supercross", division: "450" }],
+  scores: [], athletes: []
+};
+assert.equal(api.isSupercross250Record(api.enrichScore({
+  riderName: "Class Check", seasonYear: 2024, series: "SMX", eventType: "Supercross",
+  riderClass: "250", scheduledEventId: "class-conflict", round: 17, scoringPhase: "Main Event"
+}, conflictingClassDatabase)), true,
+"a saved 250 result stays 250 even when an ambiguous schedule lookup says 450");
 
 // When a result stores regional tags, East and West riders retain separate
 // championship totals even when their showdown classification shares a class.

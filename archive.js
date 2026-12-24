@@ -154,6 +154,36 @@ function seasonYears() {
   return Object.keys(seasons).map(Number).filter(year => Number.isInteger(year) && year >= 2010 && year <= 2099).sort((a, b) => b - a);
 }
 
+function requestedAthleteProfileFromUrl(search = location.search) {
+  const params = new URLSearchParams(search || "");
+  const athleteId = clean(params.get("athleteId"));
+  const athleteName = clean(params.get("athleteName"));
+  if (!athleteId && !athleteName) return null;
+  const requestedYear = Number(params.get("year"));
+  const year = Number.isInteger(requestedYear) && requestedYear >= 2010 && requestedYear <= 2099 ? requestedYear : null;
+  return { year, athleteId, athleteName, athleteClass: clean(params.get("athleteClass")) };
+}
+
+function resolveRequestedAthleteProfile(athletes, request) {
+  const list = asArray(athletes);
+  if (!request) return null;
+  if (request.athleteId) {
+    const byId = list.find(athlete => String(athlete.id || athlete.riderId || "") === request.athleteId);
+    if (byId) return byId;
+  }
+  const wantedName = norm(request.athleteName);
+  if (!wantedName) return null;
+  const named = list.filter(athlete => norm(athlete.name || athlete.riderName) === wantedName);
+  if (named.length === 1) return named[0];
+  if (!request.athleteClass) return null;
+  const wantedClass = norm(request.athleteClass);
+  const classMatches = named.filter(athlete => {
+    const associations = [athlete.primarySeries, athlete.class, athlete.riderClass, athlete.category, ...(Array.isArray(athlete.secondarySeries) ? athlete.secondarySeries : [])];
+    return associations.some(value => norm(value) === wantedClass);
+  });
+  return classMatches.length === 1 ? classMatches[0] : null;
+}
+
 async function loadSeason(year, force = false) {
   const target = Number(year);
   if (!Number.isInteger(target) || target < 2010 || target > 2099) throw new Error("Choose a valid season year.");
@@ -1297,7 +1327,55 @@ function isSupercross250Record(record) {
   });
 }
 
+const HISTORICAL_250_SUPERCROSS_REGION_ROUNDS = Object.freeze({
+  // Official 2024 250SX regional schedule. The archived LeagueSave schedule
+  // contains stale/inconsistent eventTypeDetail coast labels for several
+  // rounds (and `region` is only a geographic state code such as US-FL), so
+  // the published round assignment is authoritative for this season.
+  2024: Object.freeze({
+    west: new Set([1, 2, 3, 4, 6, 11, 12, 16]),
+    east: new Set([5, 7, 8, 9, 10, 13, 15]),
+    shared: new Set([14, 17])
+  })
+});
+
+function officialHistorical250SupercrossRegions(record) {
+  const year = Number(record?.seasonYear || record?.year || 0);
+  const schedule = HISTORICAL_250_SUPERCROSS_REGION_ROUNDS[year];
+  if (!schedule || pointsRaceKind(record) !== "supercross" || !isSupercross250Record(record)) return [];
+
+  const roundValue = record?.round ?? record?.scheduledRound;
+  const roundMatch = String(roundValue ?? "").match(/\d+/);
+  const round = roundMatch ? Number(roundMatch[0]) : 0;
+  if (!round) return [];
+  if (schedule.shared.has(round)) return ["east", "west"];
+  if (schedule.east.has(round)) return ["east"];
+  if (schedule.west.has(round)) return ["west"];
+  return [];
+}
+
 function supercrossEventRegions(record) {
+  // Explicit region fields saved on the individual score row are class-entry
+  // metadata and outrank the schedule. Do not use generic `region` here: in
+  // the archive it is commonly a geographic code (US-FL, US-CA), not a coast.
+  const savedDivisionRegionFields = [
+    record?.divisionRegion, record?.riderDivisionRegion,
+    record?.classRegion, record?.coast
+  ];
+  const savedDivisionRegionTags = savedDivisionRegionFields
+    .map(parseSupercrossRegionTags).filter(tags => tags.length);
+  if (savedDivisionRegionTags.some(tags => tags.length === 2)) return ["east", "west"];
+  if (savedDivisionRegionTags.length) return savedDivisionRegionTags[0];
+
+  // The published 2024 250SX round map overrides scheduled eventTypeDetail
+  // and the generic geographic `region` field. Several archived coast labels
+  // are stale (for example, Round 8 is marked West in the saved schedule but
+  // is an East-only round; Round 14 is marked East but is a shared Showdown).
+  // This override is specific to 2024 250 Supercross and does not affect
+  // 450SX, Motocross, or SMX playoff results.
+  const official2024Regions = officialHistorical250SupercrossRegions(record);
+  if (official2024Regions.length) return official2024Regions;
+
   // These fields describe the event/session being scored. They take
   // precedence over the rider's season assignment, particularly for a
   // Showdown that is shared by both coasts.
@@ -3189,15 +3267,18 @@ async function initializeArchive() {
     state.activeYear = Number(state.index.activeYear || 2027);
     const years = seasonYears();
     if (!years.length) throw new Error("The LeagueSave season index does not contain any saved seasons.");
+    const profileRequest = requestedAthleteProfileFromUrl(location.search);
     const options = years.map(year => ({ value: String(year), label: `${year}${year === state.activeYear ? " · Current" : ""}` }));
     fillSelect($("raceSeason"), options, "", "", false);
     fillSelect($("athleteSeason"), options, "", "", false);
     fillSelect($("championshipSeason"), options, "", String(state.activeYear), false);
-    let defaultYear = years.includes(state.activeYear) ? state.activeYear : years[0];
+    const linkedYear = profileRequest?.year && years.includes(profileRequest.year) ? profileRequest.year : null;
+    let defaultYear = linkedYear || (years.includes(state.activeYear) ? state.activeYear : years[0]);
     let database = await loadSeason(defaultYear);
     // A current season can exist before the first scoring session has been recorded.
-    // For an archive landing page, open the most recent season that has actual results.
-    if (!database.scores.length) {
+    // For a normal archive landing page, open the most recent season that has actual results.
+    // A profile deep link keeps its requested season even when that year has no scores yet.
+    if (!profileRequest && !database.scores.length) {
       for (const year of years.filter(value => value < defaultYear)) {
         const older = await loadSeason(year);
         if (older.scores.length) { defaultYear = year; database = older; break; }
@@ -3205,9 +3286,18 @@ async function initializeArchive() {
     }
     await changeRaceSeason(defaultYear);
     const hashViews = { "#race-results": "races", "#championships": "championships", "#athlete-history": "athletes", "#team-history": "teams", "#manufacturer-history": "manufacturers" };
-    if (hashViews[location.hash]) await switchView(hashViews[location.hash]);
+    if (profileRequest) {
+      await switchView("athletes");
+      const requestedAthlete = resolveRequestedAthleteProfile(database.athletes, profileRequest);
+      if (requestedAthlete) await openAthleteProfile(requestedAthlete, defaultYear);
+      else {
+        if (profileRequest.athleteName) $("athleteSearch").value = profileRequest.athleteName;
+        renderAthletes();
+        setStatus(`Connected · Could not find ${profileRequest.athleteName || "the requested athlete"} in ${defaultYear}. Search the athlete directory or choose another season.`, "error");
+      }
+    } else if (hashViews[location.hash]) await switchView(hashViews[location.hash]);
     $("metricSeasons").textContent = years.length.toLocaleString();
-    if (defaultYear !== state.activeYear) setStatus(`Connected · Showing latest scored season ${defaultYear}; ${state.activeYear} is ready for new results`, "connected");
+    if (!profileRequest && defaultYear !== state.activeYear) setStatus(`Connected · Showing latest scored season ${defaultYear}; ${state.activeYear} is ready for new results`, "connected");
   } catch (error) {
     setStatus(error.message || "Could not connect to LeagueSave.", "error");
     $("raceSummary").innerHTML = `<div class="archive-error"><h3>LeagueSave data is unavailable</h3><p>${esc(error.message || "The archive could not load.")}</p><p class="muted">Check the archive server's GitHub connection settings and refresh this page.</p></div>`;
