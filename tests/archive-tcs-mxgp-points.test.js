@@ -19,7 +19,10 @@ client += `\nglobalThis.__tcsMxgpTests = {
   pointsRaceRecordIsThroughSelectedSession,
   buildRaceChampionshipTotals,
   sortChampionshipResults,
-  raceResultTable
+  raceResultTable,
+  buildMotocrossOverallGroups,
+  buildRaceDisplayGroups,
+  motocrossOverallResultTable
 };\n`;
 const context = vm.createContext({ console });
 vm.runInContext(client, context, { filename: "archive.js" });
@@ -172,4 +175,79 @@ assert.equal(api.pointsRacePointsForRecord(mxgpScore("Outside top 20", 1, "Moto 
 const sorted = api.sortChampionshipResults(selectedTcsMoto2.records, "championship", tcsMoto2Totals);
 assert.deepEqual(sorted.map(record => record.riderName), ["TCS Rider B", "TCS Rider A"], "TCS results can be sorted by cumulative championship points");
 
-console.log("Archive Triple Crown Series and MXGP qualifying race + Moto 1/Moto 2 scoring, cumulative totals, filtering, aliases and result-table checks passed.");
+
+
+const overallMotoGroup = (series, division, eventType, round, phase, records, extras = {}) => ({
+  year: 2026,
+  series,
+  division,
+  eventType,
+  scoringPhase: phase,
+  event: `${series} Round ${round}`,
+  round,
+  eventDate: `2026-05-${String(round + 1).padStart(2, "0")}`,
+  records,
+  ...extras
+});
+const overallTcs = [
+  overallMotoGroup("Triple Crown Series", "CAN250", "Race", 1, "Moto 1", [
+    tcsScore("Overall Rider A", 1, "Moto 1", 1),
+    tcsScore("Overall Rider B", 1, "Moto 1", 2),
+    tcsScore("Overall Rider C", 1, "Moto 1", 3),
+    tcsScore("Overall Rider D", 1, "Moto 1", 1)
+  ]),
+  overallMotoGroup("Triple Crown Series", "CAN250", "Race", 1, "Moto 2", [
+    tcsScore("Overall Rider A", 1, "Moto 2", 6),
+    tcsScore("Overall Rider B", 1, "Moto 2", 4),
+    tcsScore("Overall Rider C", 1, "Moto 2", 2)
+  ]),
+  overallMotoGroup("Triple Crown Series", "CAN250", "Qualifying Race", 1, "Qualifying Race", [
+    tcsScore("Overall Rider C", 1, "Qualifying Race", 1)
+  ])
+];
+const tcsOverallGroups = api.buildMotocrossOverallGroups(overallTcs);
+assert.equal(tcsOverallGroups.length, 1, "TCS Moto 1 and Moto 2 should produce one overall result; non-moto sessions are ignored");
+const tcsOverall = tcsOverallGroups[0];
+assert.deepEqual(Array.from(tcsOverall.records, row => row.riderName), ["Overall Rider C", "Overall Rider B", "Overall Rider A", "Overall Rider D"]);
+assert.deepEqual(Array.from(tcsOverall.records, row => row.overallPoints), [42, 40, 40, 25]);
+assert.equal(tcsOverall.records[1].moto2Place, 4, "the tied points total is resolved by the better second-moto finish");
+assert.equal(tcsOverall.records[2].moto2Place, 6, "the worse second-moto finisher ranks behind the rider with the better Moto 2");
+assert.equal(tcsOverall.records[3].moto2Place, null, "a rider with only Moto 1 remains listed with an empty Moto 2");
+assert.equal(tcsOverall.records[3].overallPoints, 25, "a missing moto contributes no points");
+const tcsOverallHtml = api.motocrossOverallResultTable(tcsOverall.records, 2026);
+assert.match(tcsOverallHtml, /<th>Moto 1<\/th><th>Moto 2<\/th><th>Overall Points<\/th>/);
+assert.match(tcsOverallHtml, /40<\/td>/);
+assert.match(tcsOverallHtml, /archive-overall-moto-points/);
+
+const mxgpOverallGroups = api.buildMotocrossOverallGroups([
+  overallMotoGroup("MXGP", "MXGP", "MXGP", 3, "Moto 1", [mxgpScore("MXGP Overall Rider", 3, "Moto 1", 1)]),
+  overallMotoGroup("MXGP", "MXGP", "MXGP", 3, "Moto 2", [mxgpScore("MXGP Overall Rider", 3, "Moto 2", 2)]),
+  overallMotoGroup("MXGP", "MXGP", "Qualifying Race", 3, "Qualifying Race", [mxgpScore("MXGP Overall Rider", 3, "Qualifying Race", 1)])
+]);
+assert.equal(mxgpOverallGroups.length, 1, "MXGP creates one overall from the two Sunday motos only");
+assert.equal(mxgpOverallGroups[0].records[0].overallPoints, 47, "MXGP qualifying-race points are excluded from the overall");
+assert.equal(mxgpOverallGroups[0].records[0].moto1Points, 25);
+assert.equal(mxgpOverallGroups[0].records[0].moto2Points, 22);
+
+const proMxScore = (riderName, phase, place) => ({
+  riderName, seasonYear: 2026, series: "SMX", division: "450", eventType: "Motocross",
+  scoringPhase: phase, event: "Pro Motocross Round 4", round: 4,
+  eventDate: "2026-06-04", place
+});
+const proMxOverallGroups = api.buildMotocrossOverallGroups([
+  overallMotoGroup("SMX", "450", "Motocross", 4, "Moto 1", [proMxScore("Pro MX Rider", "Moto 1", 2)]),
+  overallMotoGroup("SMX", "450", "Motocross", 4, "Moto 2", [proMxScore("Pro MX Rider", "Moto 2", 1)])
+]);
+assert.equal(proMxOverallGroups.length, 1, "Pro Motocross overall is supported");
+assert.equal(proMxOverallGroups[0].records[0].overallPoints, 47);
+
+const sxOnly = overallMotoGroup("SMX", "450", "Supercross", 4, "Moto 1", [{
+  riderName: "SX Only Rider", seasonYear: 2026, series: "SMX", division: "450",
+  eventType: "Supercross", scoringPhase: "Moto 1", place: 1
+}]);
+assert.equal(api.buildMotocrossOverallGroups([sxOnly]).length, 0, "Supercross must not receive motocross overall results");
+const displayGroups = api.buildRaceDisplayGroups(overallTcs);
+assert.equal(displayGroups.filter(group => group._motocrossOverall).length, 1);
+assert.equal(displayGroups.find(group => group._motocrossOverall).scoringPhase, "Overall");
+
+console.log("Archive Triple Crown Series and MXGP qualifying race + Moto 1/Moto 2 scoring, cumulative totals, filtering, aliases, plus Motocross/MXGP/TCS overall classification and Moto 2 tie-break checks passed.");

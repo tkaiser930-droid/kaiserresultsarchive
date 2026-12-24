@@ -97,3 +97,5 @@ body{background-color:#0c0d12;background-image:linear-gradient(180deg,rgba(7,8,1
 /* Championships view */
 .archive-championship-filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.archive-championship-table{max-height:680px}.archive-championship-table table{min-width:1040px}.archive-championship-table td:nth-child(2){font-weight:900;color:#f0d18a;font-variant-numeric:tabular-nums}.archive-championship-table tbody tr:hover{background:#ffffff08}
 @media(max-width:620px){.archive-championship-filter-grid{grid-template-columns:1fr}}
+
+.archive-motocross-overall-table{min-width:1120px}.archive-overall-moto-cell{min-width:115px;text-align:center;white-space:nowrap}.archive-overall-moto-place{display:block;color:#f4f1fa;font-weight:900}.archive-overall-moto-points{display:block;margin-top:3px;color:#aaa7b8;font-size:10px;font-weight:800}.archive-overall-moto-missing{color:#777989}.archive-overall-points{font-size:15px;color:var(--gold)}

@@ -9,6 +9,7 @@ const state = {
   seasons: new Map(),
   seasonPromises: new Map(),
   groups: [],
+  raceDisplayGroups: [],
   athletes: [],
   activeView: "races",
   profileRequest: 0,
@@ -400,6 +401,205 @@ function groupScores(database) {
   const result = [...groups.values()].map(group => ({ ...group, records: group.records.slice().sort((a, b) => Number(a.place || 999) - Number(b.place || 999)) })).sort(compareGroups);
   if (database && typeof database === "object") groupedScoreCache.set(database, result);
   return result;
+}
+
+function motocrossOverallKind(record) {
+  const kind = pointsRaceKind(record);
+  return ["motocross", "mxgp", "tripleCrownSeries"].includes(kind) ? kind : "";
+}
+
+function motocrossOverallEventIdentity(record, kind = motocrossOverallKind(record)) {
+  const year = Number(record?.year || record?.seasonYear || 0);
+  const series = norm(record?.series || championshipSeriesLabel(record) || kind);
+  const division = norm(record?.division || record?.riderClass || record?.athleteClass || "");
+  const scheduledId = clean(record?.scheduledEventId);
+  const round = clean(record?.round);
+  const eventName = clean(record?.event || record?.eventName || record?.eventTitle)
+    .replace(/[\s:_-]*(?:moto|race)\s*[12]$/i, "");
+  const eventDate = clean(record?.eventDate || "");
+  const eventKey = round
+    ? `round:${round}`
+    : scheduledId
+      ? `scheduled:${scheduledId}`
+      : `event:${norm(eventName)}|date:${eventDate}`;
+  return [year, kind, series, division, eventKey].join("|");
+}
+
+function betterMotoRecord(candidate, current, kind) {
+  if (!current) return true;
+  const candidatePlace = Number(candidate?.place);
+  const currentPlace = Number(current?.place);
+  const candidateValid = Number.isInteger(candidatePlace) && candidatePlace > 0;
+  const currentValid = Number.isInteger(currentPlace) && currentPlace > 0;
+  if (candidateValid !== currentValid) return candidateValid;
+  if (candidateValid && candidatePlace !== currentPlace) return candidatePlace < currentPlace;
+  const candidatePoints = pointsRacePointsForRecord(candidate, kind) ?? 0;
+  const currentPoints = pointsRacePointsForRecord(current, kind) ?? 0;
+  if (candidatePoints !== currentPoints) return candidatePoints > currentPoints;
+  return (Date.parse(candidate?.recordedAt || "") || 0) > (Date.parse(current?.recordedAt || "") || 0);
+}
+
+function compareMotocrossOverallRows(a, b) {
+  const pointsDifference = Number(b.overallPoints || 0) - Number(a.overallPoints || 0);
+  if (pointsDifference) return pointsDifference;
+  const aMoto2 = Number.isInteger(a.moto2Place) && a.moto2Place > 0 ? a.moto2Place : Number.MAX_SAFE_INTEGER;
+  const bMoto2 = Number.isInteger(b.moto2Place) && b.moto2Place > 0 ? b.moto2Place : Number.MAX_SAFE_INTEGER;
+  if (aMoto2 !== bMoto2) return aMoto2 - bMoto2;
+  return clean(a.riderName).localeCompare(clean(b.riderName), undefined, { sensitivity: "base" });
+}
+
+function buildMotocrossOverallGroups(groups) {
+  const events = new Map();
+  for (const sourceGroup of asArray(groups)) {
+    const groupKind = motocrossOverallKind(sourceGroup);
+    if (!groupKind) continue;
+    for (const original of asArray(sourceGroup.records)) {
+      const recordKind = motocrossOverallKind(original) || groupKind;
+      if (recordKind !== groupKind) continue;
+      const moto = motoPointsOrder(original);
+      // Overall results use Sunday Moto 1 and Moto 2 only. In particular,
+      // MXGP qualifying races are never folded into an event overall.
+      if (moto !== 1 && moto !== 2) continue;
+      const record = {
+        ...original,
+        seasonYear: Number(original.seasonYear || sourceGroup.year),
+        series: clean(original.series || sourceGroup.series),
+        division: clean(original.division || original.riderClass || sourceGroup.division),
+        event: clean(original.event || sourceGroup.event),
+        round: original.round ?? sourceGroup.round,
+        eventDate: clean(original.eventDate || sourceGroup.eventDate),
+        scheduledEventId: clean(original.scheduledEventId || sourceGroup.scheduledEventId)
+      };
+      const identity = motocrossOverallEventIdentity(record, groupKind);
+      if (!events.has(identity)) {
+        events.set(identity, {
+          identity,
+          source: sourceGroup,
+          kind: groupKind,
+          riders: new Map()
+        });
+      }
+      const event = events.get(identity);
+      const riderKey = pointsRaceRiderKey(record);
+      if (!riderKey) continue;
+      if (!event.riders.has(riderKey)) {
+        event.riders.set(riderKey, {
+          riderKey,
+          riderName: clean(record.riderName || record.athleteName || "Unknown athlete"),
+          moto1Record: null,
+          moto2Record: null
+        });
+      }
+      const rider = event.riders.get(riderKey);
+      const slot = moto === 1 ? "moto1Record" : "moto2Record";
+      if (betterMotoRecord(record, rider[slot], groupKind)) rider[slot] = record;
+      // Prefer the rider ID/name and display metadata from Moto 2 when
+      // available, because it is the final session of the overall.
+      if (moto === 2 || !rider.displayRecord) rider.displayRecord = record;
+    }
+  }
+
+  const overallGroups = [];
+  for (const event of events.values()) {
+    const source = event.source;
+    const rows = [...event.riders.values()].map(rider => {
+      const moto1PlaceValue = Number(rider.moto1Record?.place);
+      const moto2PlaceValue = Number(rider.moto2Record?.place);
+      const moto1Place = Number.isInteger(moto1PlaceValue) && moto1PlaceValue > 0 ? moto1PlaceValue : null;
+      const moto2Place = Number.isInteger(moto2PlaceValue) && moto2PlaceValue > 0 ? moto2PlaceValue : null;
+      const moto1Points = rider.moto1Record ? (pointsRacePointsForRecord(rider.moto1Record, event.kind) ?? 0) : null;
+      const moto2Points = rider.moto2Record ? (pointsRacePointsForRecord(rider.moto2Record, event.kind) ?? 0) : null;
+      const display = rider.displayRecord || rider.moto2Record || rider.moto1Record || {};
+      return {
+        ...display,
+        riderName: rider.riderName || display.riderName,
+        scoringPhase: "Overall",
+        phase: "Overall",
+        moto1Record: rider.moto1Record,
+        moto2Record: rider.moto2Record,
+        moto1Place,
+        moto2Place,
+        moto1Points,
+        moto2Points,
+        overallPoints: Number(moto1Points || 0) + Number(moto2Points || 0)
+      };
+    });
+    rows.sort(compareMotocrossOverallRows);
+    let currentPlace = 0;
+    let previous = null;
+    rows.forEach((row, index) => {
+      const sameOverallRank = previous
+        && Number(previous.overallPoints || 0) === Number(row.overallPoints || 0)
+        && (Number.isInteger(previous.moto2Place) ? previous.moto2Place : Number.MAX_SAFE_INTEGER)
+          === (Number.isInteger(row.moto2Place) ? row.moto2Place : Number.MAX_SAFE_INTEGER);
+      if (!sameOverallRank) currentPlace = index + 1;
+      row.place = currentPlace;
+      previous = row;
+    });
+    if (!rows.length) continue;
+    overallGroups.push({
+      key: `motocross-overall:${event.identity}`,
+      _motocrossOverall: true,
+      _overallEventIdentity: event.identity,
+      year: Number(source.year || rows[0].seasonYear),
+      series: clean(source.series || rows[0].series),
+      division: clean(source.division || rows[0].division || rows[0].riderClass),
+      event: clean(source.event || rows[0].event || "Unlisted event"),
+      round: source.round ?? rows[0].round ?? "",
+      scoringPhase: "Overall",
+      eventType: clean(source.eventType || rows[0].eventType),
+      eventDate: clean(source.eventDate || rows[0].eventDate),
+      recordedAt: clean(source.recordedAt),
+      scheduledEventId: clean(source.scheduledEventId || rows[0].scheduledEventId),
+      records: rows
+    });
+  }
+  return overallGroups;
+}
+
+function raceDisplayGroupEventIdentity(group) {
+  if (group?._overallEventIdentity) return group._overallEventIdentity;
+  const kind = motocrossOverallKind(group);
+  return kind ? motocrossOverallEventIdentity(group, kind) : "";
+}
+
+function raceDisplayGroupOrder(group) {
+  if (group?._motocrossOverall) return 3;
+  const moto = motoPointsOrder(group);
+  return moto || 0;
+}
+
+function buildRaceDisplayGroups(groups) {
+  const displayGroups = [...asArray(groups), ...buildMotocrossOverallGroups(groups)];
+  return displayGroups.sort((a, b) => {
+    const aEvent = raceDisplayGroupEventIdentity(a);
+    const bEvent = raceDisplayGroupEventIdentity(b);
+    if (aEvent && aEvent === bEvent) return raceDisplayGroupOrder(a) - raceDisplayGroupOrder(b);
+    return compareGroups(a, b);
+  });
+}
+
+function motocrossOverallResultTable(records, sourceYear = "") {
+  const formatMotoResult = (record, place, points) => {
+    if (!record) return '<span class="archive-overall-moto-missing">—</span>';
+    const result = Number.isInteger(place) && place > 0 ? esc(ordinalPlace(place)) : "—";
+    return `<span class="archive-overall-moto-place">${result}</span><span class="archive-overall-moto-points">${Number(points || 0).toLocaleString()} pts</span>`;
+  };
+  const rows = asArray(records).map(record => {
+    const display = record.moto2Record || record.moto1Record || record;
+    const nameButton = `<button type="button" class="archive-athlete-link" data-open-athlete="${esc(display.riderId || "")}" data-open-athlete-name="${esc(record.riderName || display.riderName || "Unknown athlete")}" data-open-athlete-class="${esc(display.division || display.riderClass || "")}" data-open-athlete-year="${esc(sourceYear || record.seasonYear || "")}">${numberPlate(display)}<span>${esc(record.riderName || "Unknown athlete")}</span></button>`;
+    return `<tr>
+      <td>${esc(ordinalPlace(record.place))}</td>
+      <td class="archive-overall-moto-cell">${formatMotoResult(record.moto1Record, record.moto1Place, record.moto1Points)}</td>
+      <td class="archive-overall-moto-cell">${formatMotoResult(record.moto2Record, record.moto2Place, record.moto2Points)}</td>
+      <td class="archive-supercross-points-cell archive-overall-points">${Number(record.overallPoints || 0).toLocaleString()}</td>
+      <td class="historical-race-color-cell"><span class="archive-team-stripe" style="--historic-team-color:${esc(teamColor(display))}" title="Manufacturer or scoring-time team color"></span></td>
+      <td><div class="archive-race-athlete">${nameButton}</div></td>
+      <td>${manufacturerBadge(display.manufacturer)}</td>
+      <td>${esc(display.riderRaceTeam || "—")}</td>
+    </tr>`;
+  }).join("");
+  return `<table class="archive-motocross-overall-table"><thead><tr><th>Overall</th><th>Moto 1</th><th>Moto 2</th><th>Overall Points</th><th></th><th>Athlete</th><th>Manufacturer</th><th>Race Team</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function formatEventLabel(record, includePhase = true) {
@@ -1051,8 +1251,14 @@ function isSupercross250Record(record) {
   // Saved division/schedule fields describe the scored entry. Enriched
   // riderClass/athleteClass may fall back to the athlete's primary class, so
   // they must not turn a 450 result into a 250 result (or vice versa).
+  // The score row's own saved class must win over a schedule lookup. Legacy
+  // schedules can resolve an ambiguous/shared event to a different class
+  // (often 450), even when the saved result row is a 250 entry. If that
+  // scheduled class is checked first, valid 250 points disappear from the
+  // regional championship totals. Only consult scheduledDivision when the
+  // result itself has no usable class marker.
   const savedClassFields = [
-    record?.division, record?.scheduledDivision,
+    record?.division,
     record?.savedRiderClass, record?.savedAthleteClass,
     record?.class, record?.className, record?.divisionName,
     record?.riderDivision, record?.riderClassName, record?.seriesClass
@@ -1060,6 +1266,11 @@ function isSupercross250Record(record) {
   const explicitCategory = savedClassFields.find(value => /(?:250|450)/.test(norm(value)));
   if (explicitCategory) {
     const key = norm(explicitCategory);
+    return key.includes("250") && !key.includes("450");
+  }
+  const scheduledCategory = [record?.scheduledDivision].find(value => /(?:250|450)/.test(norm(value)));
+  if (scheduledCategory) {
+    const key = norm(scheduledCategory);
     return key.includes("250") && !key.includes("450");
   }
   // Compatibility fallback for older score rows that never saved a division.
@@ -2026,13 +2237,14 @@ function renderRaceFilters(keepEvent = true) {
   const oldSeries = $("raceSeries").value;
   const oldDivision = $("raceDivision").value;
   const oldEvent = keepEvent ? $("raceEvent").value : "";
-  const seriesValues = seriesDisplaySort([...new Set(state.groups.map(group => group.series).filter(Boolean))]);
+  const displayGroups = state.raceDisplayGroups.length ? state.raceDisplayGroups : state.groups;
+  const seriesValues = seriesDisplaySort([...new Set(displayGroups.map(group => group.series).filter(Boolean))]);
   fillSelect($("raceSeries"), seriesValues.map(value => ({ value, label: value })), "All series", oldSeries);
   const selectedSeries = $("raceSeries").value;
-  const divisions = [...new Set(state.groups.filter(group => !selectedSeries || norm(group.series) === norm(selectedSeries)).map(group => group.division).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const divisions = [...new Set(displayGroups.filter(group => !selectedSeries || norm(group.series) === norm(selectedSeries)).map(group => group.division).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   fillSelect($("raceDivision"), divisions.map(value => ({ value, label: value })), "All classes", oldDivision);
   const selectedDivision = $("raceDivision").value;
-  const visible = state.groups.filter(group => (!selectedSeries || norm(group.series) === norm(selectedSeries)) && (!selectedDivision || norm(group.division) === norm(selectedDivision)));
+  const visible = displayGroups.filter(group => (!selectedSeries || norm(group.series) === norm(selectedSeries)) && (!selectedDivision || norm(group.division) === norm(selectedDivision)));
   fillSelect($("raceEvent"), visible.map(group => ({ value: group.key, label: `${formatEventLabel(group)} · ${group.records.length} results${group.eventDate ? ` · ${formatDate(group.eventDate)}` : ""}` })), "Choose a scored session", oldEvent, false);
   if (!$("raceEvent").value && visible.length) $("raceEvent").value = visible[0].key;
   renderRaceResults();
@@ -2040,25 +2252,32 @@ function renderRaceFilters(keepEvent = true) {
 
 function renderRaceResults() {
   const key = $("raceEvent").value;
-  const group = state.groups.find(item => item.key === key);
+  const group = (state.raceDisplayGroups.length ? state.raceDisplayGroups : state.groups).find(item => item.key === key);
   const target = $("raceResults");
   const empty = $("raceEmpty");
   if (!group) {
     $("raceSummary").innerHTML = '<h3>No scored session selected</h3>';
     target.innerHTML = "";
     if ($("raceSortLabel")) $("raceSortLabel").hidden = true;
-    empty.hidden = state.groups.length > 0;
+    empty.hidden = (state.raceDisplayGroups.length ? state.raceDisplayGroups : state.groups).length > 0;
     return;
   }
   const query = norm($("raceSearch").value);
   const filtered = query ? group.records.filter(record => `${record.riderName} ${record.riderNumber} ${record.manufacturer} ${record.riderRaceTeam}`.toLowerCase().includes($("raceSearch").value.toLowerCase().trim()) || norm(`${record.riderName} ${record.riderNumber} ${record.manufacturer} ${record.riderRaceTeam}`).includes(query)) : group.records;
   const heading = [group.series, group.division, group.eventType, group.scoringPhase].filter(Boolean).join(" · ");
+  const sortLabel = $("raceSortLabel");
   $("raceSummary").innerHTML = `<div><div class="race-subtitle">${esc(heading || "Race classification")}</div><h3>${esc(formatEventLabel(group, false))}</h3><div class="race-meta">${esc(group.year)}${group.eventDate ? ` · ${esc(formatDate(group.eventDate))}` : ""}${group.round ? ` · Round ${esc(group.round)}` : ""}</div></div><div class="race-count">${filtered.length.toLocaleString()} of ${group.records.length.toLocaleString()} classified athletes</div>`;
+  if (group._motocrossOverall) {
+    if (sortLabel) sortLabel.hidden = true;
+    target.innerHTML = filtered.length ? motocrossOverallResultTable(filtered, group.year) : "";
+    empty.hidden = filtered.length > 0;
+    if (!filtered.length) empty.textContent = "No athletes match this overall result.";
+    return;
+  }
   const championshipTotals = isPointsRaceGroup(group)
     ? buildRaceChampionshipTotals(state.database, group)
     : null;
   const scoringKind = pointsRaceKind(group);
-  const sortLabel = $("raceSortLabel");
   if (sortLabel) sortLabel.hidden = !(championshipTotals instanceof Map);
   const displayRecords = championshipTotals instanceof Map
     ? sortChampionshipResults(filtered, $("raceSort")?.value || "race", championshipTotals)
@@ -2929,6 +3148,7 @@ async function changeRaceSeason(year, force = false, renderOtherViews = true) {
   state.database = database;
   state.selectedYear = Number(year);
   state.groups = groupScores(database);
+  state.raceDisplayGroups = buildRaceDisplayGroups(state.groups);
   state.athletes = database.athletes;
   $("raceSeason").value = String(year);
   $("athleteSeason").value = String(year);

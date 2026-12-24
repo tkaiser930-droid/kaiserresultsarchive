@@ -118,6 +118,47 @@ assert.equal(totals.get("ridera"), 57, "Rider A includes rounds 1–3: 25 + 20 +
 assert.equal(totals.get("riderb"), 47, "Rider B includes round 3, where 22nd earns zero");
 assert.equal(totals.get("riderc"), 1, "22nd place scores zero and 21st place scores one");
 
+// 2024 250 East regression: older score rows can omit `division` while
+// retaining `riderClass: 250`. If the schedule lookup resolves the shared
+// event to 450, that schedule field must not override the saved 250 result
+// class or those points disappear from the 250 East championship.
+const east2024Rounds = [5, 7, 8, 9, 10, 13, 14, 15, 17];
+const tomViallePlaces2024 = [18, 3, 1, 1, 2, 3, 3, 2, 8];
+const haidenDeeganPlaces2024 = [16, 1, 4, 9, 3, 1, 6, 3, 1];
+const east2024Schedule = east2024Rounds.map(round => ({
+  id: `east-2024-${round}`,
+  series: "SMX",
+  round,
+  name: `East Round ${round}`,
+  eventType: "Supercross",
+  // This is deliberately a conflicting/ambiguous schedule class. The saved
+  // result row's 250 riderClass is the authoritative scored class.
+  division: "450",
+  divisionRegion: "East",
+  date: `2024-0${Math.min(round, 9)}-01`
+}));
+const east2024Scores = [];
+for (let index = 0; index < east2024Rounds.length; index++) {
+  const round = east2024Rounds[index];
+  east2024Scores.push({
+    riderName: "Tom Vialle", seasonYear: 2024, series: "SMX", eventType: "Supercross",
+    riderClass: "250", scoringPhase: "Main Event", scheduledEventId: `east-2024-${round}`,
+    round, place: tomViallePlaces2024[index]
+  });
+  east2024Scores.push({
+    riderName: "Haiden Deegan", seasonYear: 2024, series: "SMX", eventType: "Supercross",
+    riderClass: "250", scoringPhase: "Main Event", scheduledEventId: `east-2024-${round}`,
+    round, place: haidenDeeganPlaces2024[index]
+  });
+}
+const east2024Database = {
+  seasonYear: 2026, athletes: [], schedule: east2024Schedule, scores: east2024Scores
+};
+const east2024Totals = api.buildSupercrossRegionalChampionshipTotals(east2024Database, 2024, "East");
+assert.equal(east2024Totals.get("tomvialle"), 172, "Tom Vialle's 2024 250 East total is 172 points");
+assert.equal(east2024Totals.get("haidendeegan"), 168, "Haiden Deegan's 2024 250 East total is 168 points");
+assert.equal(api.isSupercross250Record(api.enrichScore(east2024Scores[0], east2024Database)), true,
+  "a saved 250 result stays 250 even when an ambiguous schedule lookup says 450");
 
 // When a result stores regional tags, East and West riders retain separate
 // championship totals even when their showdown classification shares a class.
