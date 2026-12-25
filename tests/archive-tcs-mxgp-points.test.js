@@ -245,6 +245,46 @@ const proMxOverallGroups = api.buildMotocrossOverallGroups([
 assert.equal(proMxOverallGroups.length, 1, "Pro Motocross overall is supported");
 assert.equal(proMxOverallGroups[0].records[0].overallPoints, 47);
 
+// Regression: some imported sessions have a correct group-level Motocross
+// type/division but a few individual rider rows omit their phase, event type,
+// or division and carry the rider's MXGP primary class instead. Those rows
+// must inherit the session context rather than disappear or split into a
+// separate incomplete overall. Rider IDs must also prevent same-normalized-
+// name/"Unknown athlete" rows from collapsing together.
+const fortyRiderMotoResults = phase => Array.from({ length: 40 }, (_, index) => {
+  const riderNumber = String(index + 1);
+  const incompleteMetadata = index >= 37;
+  return {
+    id: `${phase}-result-${index + 1}`,
+    riderId: incompleteMetadata ? "" : `overall-rider-${index + 1}`,
+    riderName: index === 0 ? "Rider-A" : index === 1 ? "Rider A" : incompleteMetadata ? "Unknown athlete" : `Overall Test Rider ${index + 1}`,
+    riderNumber,
+    seasonYear: 2026,
+    series: "SMX",
+    division: incompleteMetadata ? "" : "450",
+    riderClass: incompleteMetadata ? "MXGP" : "450",
+    eventType: incompleteMetadata ? "" : "Motocross",
+    scoringPhase: incompleteMetadata ? "" : phase,
+    event: "Forty Rider National",
+    round: 9,
+    eventDate: "2026-06-20",
+    place: index + 1
+  };
+});
+const fortyRiderGroups = [
+  overallMotoGroup("SMX", "450", "Motocross", 9, "Moto 1", fortyRiderMotoResults("Moto 1")),
+  overallMotoGroup("SMX", "450", "Motocross", 9, "Moto 2", fortyRiderMotoResults("Moto 2"))
+];
+const fortyRiderOverall = api.buildMotocrossOverallGroups(fortyRiderGroups);
+assert.equal(fortyRiderOverall.length, 1, "all rows inherit the same scheduled Motocross event/division identity");
+assert.equal(fortyRiderOverall[0].records.length, 40, "all 40 riders from both 40-rider motos appear in the overall");
+assert.equal(fortyRiderOverall[0].records.filter(row => row.moto1Record && row.moto2Record).length, 40,
+  "all 40 riders retain both moto results even when individual result metadata is incomplete");
+assert.equal(fortyRiderOverall[0].records.find(row => row.riderNumber === "38").moto1Record.place, 38,
+  "an incomplete rider row inherits Moto 1 from the source result group and matches by saved plate when its rider ID is missing");
+assert.equal(fortyRiderOverall[0].records.find(row => row.riderNumber === "38").moto2Record.place, 38,
+  "an incomplete rider row inherits Moto 2 from the source result group and matches by saved plate when its rider ID is missing");
+
 const sxOnly = overallMotoGroup("SMX", "450", "Supercross", 4, "Moto 1", [{
   riderName: "SX Only Rider", seasonYear: 2026, series: "SMX", division: "450",
   eventType: "Supercross", scoringPhase: "Moto 1", place: 1

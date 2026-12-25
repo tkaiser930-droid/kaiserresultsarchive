@@ -478,39 +478,82 @@ function compareMotocrossOverallRows(a, b) {
   return clean(a.riderName).localeCompare(clean(b.riderName), undefined, { sensitivity: "base" });
 }
 
+function motocrossOverallRiderKey(record) {
+  // Rider IDs are the most reliable cross-moto identity. Name-only keys can
+  // collapse distinct athletes when punctuation/diacritics normalize to the
+  // same value, and several unnamed rows otherwise all collapse to
+  // "Unknown athlete". Fall back to the saved name, then plate, then the
+  // individual result-row ID when the source has no usable rider identity.
+  const riderId = clean(record?.riderId || record?.athleteId);
+  if (riderId) return `id:${riderId}`;
+  const riderName = norm(record?.riderName || record?.athleteName);
+  if (riderName && riderName !== "unknownathlete") return `name:${riderName}`;
+  const riderNumber = norm(record?.riderNumber || record?.number);
+  if (riderNumber) return `number:${riderNumber}`;
+  const resultId = clean(record?.id);
+  return resultId ? `result:${resultId}` : "";
+}
+
+function mostCommonMotocrossOverallField(records, field) {
+  const counts = new Map();
+  for (const record of asArray(records)) {
+    const value = clean(record?.[field]);
+    if (!value) continue;
+    const key = norm(value);
+    const entry = counts.get(key) || { value, count: 0 };
+    entry.count += 1;
+    counts.set(key, entry);
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count)[0]?.value || "";
+}
+
 function buildMotocrossOverallGroups(groups) {
   const events = new Map();
   for (const sourceGroup of asArray(groups)) {
     const groupKind = motocrossOverallKind(sourceGroup);
     if (!groupKind) continue;
-    for (const original of asArray(sourceGroup.records)) {
-      const recordKind = motocrossOverallKind(original) || groupKind;
-      if (recordKind !== groupKind) continue;
-      const moto = motoPointsOrder(original);
+    const sourceRecords = asArray(sourceGroup.records);
+    // A result group represents one scheduled session. Use its session and
+    // event metadata as the authoritative context for every row in it. Some
+    // historical records have blank phase/event fields or a rider's primary
+    // MXGP/MX2 class where the event division belongs; checking those row
+    // fields independently can silently discard valid finishers or split
+    // them into a second, incomplete overall.
+    const eventSeries = mostCommonMotocrossOverallField(sourceRecords, "series") || clean(sourceGroup.series);
+    const eventDivision = mostCommonMotocrossOverallField(sourceRecords, "division") || clean(sourceGroup.division);
+    const eventContext = {
+      ...sourceGroup,
+      series: eventSeries,
+      division: eventDivision
+    };
+    const identity = motocrossOverallEventIdentity(eventContext, groupKind);
+
+    for (const original of sourceRecords) {
+      const moto = motoPointsOrder(original) || motoPointsOrder(sourceGroup);
       // Overall results use Sunday Moto 1 and Moto 2 only. In particular,
       // MXGP qualifying races are never folded into an event overall.
       if (moto !== 1 && moto !== 2) continue;
       const record = {
         ...original,
         seasonYear: Number(original.seasonYear || sourceGroup.year),
-        series: clean(original.series || sourceGroup.series),
-        division: clean(original.division || original.riderClass || sourceGroup.division),
+        series: eventSeries || clean(original.series),
+        division: eventDivision || clean(original.division || original.riderClass),
         event: clean(original.event || sourceGroup.event),
         round: original.round ?? sourceGroup.round,
         eventDate: clean(original.eventDate || sourceGroup.eventDate),
-        scheduledEventId: clean(original.scheduledEventId || sourceGroup.scheduledEventId)
+        scheduledEventId: clean(original.scheduledEventId || sourceGroup.scheduledEventId),
+        scoringPhase: clean(original.scoringPhase || original.phase || sourceGroup.scoringPhase)
       };
-      const identity = motocrossOverallEventIdentity(record, groupKind);
       if (!events.has(identity)) {
         events.set(identity, {
           identity,
-          source: sourceGroup,
+          source: eventContext,
           kind: groupKind,
           riders: new Map()
         });
       }
       const event = events.get(identity);
-      const riderKey = pointsRaceRiderKey(record);
+      const riderKey = motocrossOverallRiderKey(record);
       if (!riderKey) continue;
       if (!event.riders.has(riderKey)) {
         event.riders.set(riderKey, {
