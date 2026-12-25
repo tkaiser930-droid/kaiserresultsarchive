@@ -172,7 +172,7 @@ assert.match(context.numberPlate(historicalSmxChampion), /--number-color:#6B2FB9
 assert.match(context.numberPlate(historicalTcsChampion), /--number-color:#6B2FB9;--number-ink:#F2D16B/, "historical Triple Crown champion uses purple/gold when explicit saved colors are absent");
 assert.match(context.numberPlate(historicalWorldChampion), /--number-color:#000000;--number-ink:#F2D16B/, "historical MXGP world champion uses black/gold when explicit saved colors are absent");
 assert.match(context.numberPlate(historicalF1WorldChampion), /--number-color:#000000;--number-ink:#F2D16B/, "historical F1 world champion overrides the normal team-color plate");
-assert.match(context.numberPlate({ ...historicalSmxChampion, riderPointsLeaderAtScoring: true }), /--number-color:#E60012;--number-ink:#FFFFFF/, "points-leader styling retains priority over other championship styling");
+assert.match(context.numberPlate({ ...historicalSmxChampion, riderPointsLeaderAtScoring: true }), /--number-color:#E60012;--number-ink:#F2D16B/, "reigning SMX champion who leads points gets gold numbers on red");
 
 // MXON champion plates use the saved scoring-time nationality and their own
 // original flag-backed style; the class plate is independent of other titles.

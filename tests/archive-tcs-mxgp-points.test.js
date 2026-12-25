@@ -218,6 +218,7 @@ assert.equal(tcsOverall.records[1].moto2Place, 4, "the tied points total is reso
 assert.equal(tcsOverall.records[2].moto2Place, 6, "the worse second-moto finisher ranks behind the rider with the better Moto 2");
 assert.equal(tcsOverall.records[3].moto2Place, null, "a rider with only Moto 1 remains listed with an empty Moto 2");
 assert.equal(tcsOverall.records[3].overallPoints, 25, "a missing moto contributes no points");
+
 const tcsOverallHtml = api.motocrossOverallResultTable(tcsOverall.records, 2026);
 assert.match(tcsOverallHtml, /<th>Moto 1<\/th><th>Moto 2<\/th><th>Overall Points<\/th>/);
 assert.match(tcsOverallHtml, /40<\/td>/);
@@ -244,6 +245,31 @@ const proMxOverallGroups = api.buildMotocrossOverallGroups([
 ]);
 assert.equal(proMxOverallGroups.length, 1, "Pro Motocross overall is supported");
 assert.equal(proMxOverallGroups[0].records[0].overallPoints, 47);
+
+// When riders do not start Moto 2 and tie on overall points, their Moto 1
+// finish is the tie-breaker. Riders with a Moto 2 result continue to use
+// their Moto 2 finish as the primary tie-breaker.
+const noMoto2Overall = api.buildMotocrossOverallGroups([
+  overallMotoGroup("SMX", "450", "Motocross", 5, "Moto 1", [
+    proMxScore("No Moto 2 Rider B", "Moto 1", 23),
+    proMxScore("No Moto 2 Rider A", "Moto 1", 22),
+    proMxScore("No Moto 2 Rider C", "Moto 1", 24)
+  ])
+]);
+assert.equal(noMoto2Overall.length, 1, "a single Moto 1 session still produces the event overall");
+assert.deepEqual(
+  Array.from(noMoto2Overall[0].records, row => row.riderName),
+  ["No Moto 2 Rider A", "No Moto 2 Rider B", "No Moto 2 Rider C"],
+  "riders tied without Moto 2 are ordered by best Moto 1 finish"
+);
+assert.deepEqual(
+  Array.from(noMoto2Overall[0].records, row => row.place),
+  [1, 2, 3],
+  "different Moto 1 tie-break finishes receive the correct overall positions"
+);
+assert.ok(noMoto2Overall[0].records.every(row => row.moto2Place === null && row.overallPoints === 0),
+  "missing Moto 2 results stay blank and do not add points while Moto 1 breaks the tie");
+
 
 // Regression: some imported sessions have a correct group-level Motocross
 // type/division but a few individual rider rows omit their phase, event type,

@@ -65,7 +65,20 @@ const reigningChampion = {
 };
 assertPlate(reigningChampion, { series: "Supercross", place: 2 }, "#6B2FB9", "#F2D16B", "reigning SMX champion keeps the purple/gold plate in archived Supercross");
 assertPlate(reigningChampion, { series: "Motocross", place: 2 }, "#6B2FB9", "#F2D16B", "reigning SMX champion keeps the purple/gold plate in archived Motocross");
-assertPlate(reigningChampion, { series: "Supercross", place: 1 }, "#E60012", "#FFFFFF", "red points-leader plate takes precedence over reigning SMX champion");
+assertPlate(reigningChampion, { series: "Supercross", place: 1 }, "#E60012", "#F2D16B", "combined reigning SMX champion and points leader gets gold numbers on red");
+const reigningChampionAndLeader = {
+  ...reigningChampion,
+  riderPointsLeaderAtScoring: true,
+  riderNumberPlateBackgroundAtScoring: "#6B2FB9",
+  riderNumberPlateInkAtScoring: "#F2D16B"
+};
+assertPlate(reigningChampionAndLeader, { series: "Supercross", place: 1 }, "#E60012", "#F2D16B", "reigning SMX champion who leads points gets gold numbers on red even when saved colors differ");
+assertPlate(reigningChampionAndLeader, { series: "Motocross", place: 1 }, "#E60012", "#F2D16B", "combined reigning champion and points leader plate also applies in Motocross");
+
+const archivedChampionLeader = context.standingsPlateRecord(reigningChampion, { series: "Supercross", place: 1 }, false);
+assert.equal(archivedChampionLeader.riderPointsLeaderAtScoring, true, "archived points leader flag is retained");
+assert.equal(archivedChampionLeader.riderSMXChampionAtScoring, true, "archived reigning SMX champion flag is retained when they also lead points");
+assert.match(context.renderPlate(archivedChampionLeader), /--number-color:#E60012;--number-ink:#F2D16B/, "archived standings combine reigning champion and points leader plate colors");
 
 // In archived SMX standings, the playoff championship leader is the SMX
 // champion. The latest ordinary points-leader snapshot must not override it.

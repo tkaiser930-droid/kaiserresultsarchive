@@ -469,12 +469,24 @@ function betterMotoRecord(candidate, current, kind) {
   return (Date.parse(candidate?.recordedAt || "") || 0) > (Date.parse(current?.recordedAt || "") || 0);
 }
 
+function motocrossOverallTieBreakPlace(record) {
+  const moto2Place = Number(record?.moto2Place);
+  if (Number.isInteger(moto2Place) && moto2Place > 0) return moto2Place;
+  // When a rider does not start Moto 2, use their Moto 1 finish as the
+  // overall tie-breaker instead of pushing every one-moto rider behind all
+  // riders who completed Moto 2 (or resolving their ties alphabetically).
+  const moto1Place = Number(record?.moto1Place);
+  return Number.isInteger(moto1Place) && moto1Place > 0
+    ? moto1Place
+    : Number.MAX_SAFE_INTEGER;
+}
+
 function compareMotocrossOverallRows(a, b) {
   const pointsDifference = Number(b.overallPoints || 0) - Number(a.overallPoints || 0);
   if (pointsDifference) return pointsDifference;
-  const aMoto2 = Number.isInteger(a.moto2Place) && a.moto2Place > 0 ? a.moto2Place : Number.MAX_SAFE_INTEGER;
-  const bMoto2 = Number.isInteger(b.moto2Place) && b.moto2Place > 0 ? b.moto2Place : Number.MAX_SAFE_INTEGER;
-  if (aMoto2 !== bMoto2) return aMoto2 - bMoto2;
+  const aTieBreakPlace = motocrossOverallTieBreakPlace(a);
+  const bTieBreakPlace = motocrossOverallTieBreakPlace(b);
+  if (aTieBreakPlace !== bTieBreakPlace) return aTieBreakPlace - bTieBreakPlace;
   return clean(a.riderName).localeCompare(clean(b.riderName), undefined, { sensitivity: "base" });
 }
 
@@ -603,8 +615,7 @@ function buildMotocrossOverallGroups(groups) {
     rows.forEach((row, index) => {
       const sameOverallRank = previous
         && Number(previous.overallPoints || 0) === Number(row.overallPoints || 0)
-        && (Number.isInteger(previous.moto2Place) ? previous.moto2Place : Number.MAX_SAFE_INTEGER)
-          === (Number.isInteger(row.moto2Place) ? row.moto2Place : Number.MAX_SAFE_INTEGER);
+        && motocrossOverallTieBreakPlace(previous) === motocrossOverallTieBreakPlace(row);
       if (!sameOverallRank) currentPlace = index + 1;
       row.place = currentPlace;
       previous = row;
@@ -723,6 +734,13 @@ function seriesDisplaySort(values) {
 }
 
 function plateColors(record) {
+  // A rider who is both the reigning SMX champion and the current points
+  // leader gets the combined gold-on-red plate. This title combination takes
+  // priority over saved scoring-time colors so older snapshots render it too.
+  if (record.riderSMXChampionAtScoring === true && record.riderPointsLeaderAtScoring === true) {
+    return ["#E60012", "#F2D16B"];
+  }
+
   // Prefer the exact colors written to the score at entry time. The flag-based
   // rules below are a compatibility fallback for older score snapshots that
   // retained the title flags but did not retain explicit plate colors.
@@ -2265,8 +2283,11 @@ function championshipStandingsPlateRecord(record, row, isCurrentSeason) {
     // In Supercross and Motocross, only the championship points leader gets
     // red. A defending SMX champion keeps purple/gold unless they lead points.
     displayRecord.riderPointsLeaderAtScoring = isLeader;
-    displayRecord.riderSMXChampionAtScoring = !isLeader && wasReigningSmxChampion;
-    if (displayRecord.riderSMXChampionAtScoring) displayRecord.series = 'SMX';
+    // Keep both flags when the defending SMX champion also leads the current
+    // Supercross/Motocross standings; plateColors() renders their combined
+    // gold-on-red treatment instead of dropping the reigning-champion status.
+    displayRecord.riderSMXChampionAtScoring = wasReigningSmxChampion;
+    if (displayRecord.riderSMXChampionAtScoring && !isLeader) displayRecord.series = 'SMX';
   }
   return displayRecord;
 }
