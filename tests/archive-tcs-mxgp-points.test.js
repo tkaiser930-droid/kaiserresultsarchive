@@ -41,6 +41,10 @@ assert.equal(api.pointsRaceKind({ series: "Triple Crown Series", division: "CAN2
 assert.equal(api.pointsRaceKind({ series: "TCS", division: "CAN450", eventType: "Triple Crown Series", scoringPhase: "Race 2" }), "tripleCrownSeries");
 assert.equal(api.pointsRaceKind({ series: "MXGP", division: "MXGP", eventType: "MXGP", scoringPhase: "Moto 1" }), "mxgp");
 assert.equal(api.pointsRaceKind({ series: "MXGP", division: "MX2", eventType: "Race", scoringPhase: "Moto 2" }), "mxgp");
+assert.equal(api.pointsRaceKind({ series: "SMX", division: "250", riderClass: "MXGP", eventType: "Motocross", scoringPhase: "Moto 1" }), "motocross",
+  "an explicit Pro Motocross event remains Motocross even when the riderClass profile tag says MXGP");
+assert.equal(api.pointsRacePointsForRecord({ seasonYear: 2024, series: "SMX", division: "250", riderClass: "MXGP", eventType: "Motocross", scoringPhase: "Moto 1", place: 5 }), 17,
+  "misclassified riderClass metadata does not route a 2024 Pro Motocross result to MXGP scoring");
 assert.equal(api.pointsRaceKind({ series: "MXGP", division: "MXGP", eventType: "MXGP", scoringPhase: "Qualifying Race" }), "mxgpQualifyingRace");
 assert.equal(api.pointsRaceKind({ series: "MXGP", division: "MX2", eventType: "Qualifying Race", scoringPhase: "Qualifying Race" }), "mxgpQualifyingRace");
 assert.equal(api.pointsRaceKind({ series: "MXON", division: "MXON MXGP", eventType: "MXGP", scoringPhase: "Qualifying Race" }), "", "MXON results must not inherit MXGP championship scoring");

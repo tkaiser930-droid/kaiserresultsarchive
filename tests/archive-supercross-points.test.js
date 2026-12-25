@@ -99,6 +99,49 @@ const database = {
     score("Rider A", 3, 1, { scoringPhase: "Qualifying" })
   ]
 };
+// Regression coverage for saved 250 Supercross rows whose riderClass was
+// incorrectly recorded as MXGP. The eventType and division identify the actual
+// discipline/category, so these must use Supercross scoring rather than MXGP.
+const misclassifiedSupercrossResults = [
+  // 2021: 2018–2023 Supercross schedule (26–1).
+  [2021, "Cedric Soubeyras", "Daytona", 16, 7],
+  [2021, "Cedric Soubeyras", "Orlando 2", 16, 7],
+  [2021, "Cedric Soubeyras", "Arlington 1", 17, 6],
+  [2021, "Cedric Soubeyras", "Arlington 2", 18, 5],
+  [2021, "Cedric Soubeyras", "Arlington 3", 15, 8],
+  [2021, "Cedric Soubeyras", "Atlanta 1", 15, 8],
+  [2021, "Cedric Soubeyras", "Atlanta 2", 19, 4],
+  [2021, "Cedric Soubeyras", "Atlanta 3", 12, 11],
+  [2021, "Enzo Lopes", "Arlington 2", 16, 7],
+  [2021, "Enzo Lopes", "Arlington 3", 17, 6],
+  [2021, "Enzo Lopes", "Atlanta 1", 18, 5],
+  [2021, "Enzo Lopes", "Atlanta 2", 17, 6],
+  [2021, "Enzo Lopes", "Atlanta 3", 7, 16],
+  [2021, "Enzo Lopes", "Salt Lake City 2", 12, 11],
+  // 2022: same historical Supercross schedule.
+  [2022, "Dylan Walsh", "Anaheim 1", 17, 6],
+  [2022, "Dylan Walsh", "San Diego", 11, 12],
+  [2022, "Enzo Lopes", "Minneapolis", 8, 15],
+  [2022, "Enzo Lopes", "Arlington", 6, 17],
+  [2022, "Enzo Lopes", "Daytona", 5, 18],
+  // 2023: same historical Supercross schedule.
+  [2023, "Tom Vialle", "Houston", 7, 16],
+  [2023, "Tom Vialle", "Tampa", 6, 17],
+  // 2024: current 25–1 Supercross schedule.
+  [2024, "Tom Vialle", "Detroit", 18, 4],
+  [2024, "Guillem Farres", "Detroit", 8, 14]
+];
+for (const [seasonYear, riderName, event, place, expectedPoints] of misclassifiedSupercrossResults) {
+  const record = {
+    riderName, seasonYear, series: "SMX", division: "250", riderClass: "MXGP",
+    eventType: "Supercross", scoringPhase: "", event, place
+  };
+  assert.equal(api.pointsRaceKind(record), "supercross", `${seasonYear} ${riderName} ${event} is classified from its Supercross event type`);
+  assert.equal(api.isPointsRaceRecord(record), true, `${seasonYear} ${riderName} ${event} remains a valid points record`);
+  assert.equal(api.pointsRacePointsForRecord(record), expectedPoints, `${seasonYear} ${riderName} ${event} receives its Supercross points`);
+  assert.equal(api.isSupercross250Record(record), true, `${seasonYear} ${riderName} ${event} remains in the 250 division`);
+}
+
 const selectedGroup = {
   year: 2026,
   series: "SMX",
@@ -163,7 +206,12 @@ for (let index = 0; index < east2024Rounds.length; index++) {
   const round = east2024Rounds[index];
   east2024Scores.push({
     riderName: "Tom Vialle", seasonYear: 2024, series: "SMX", eventType: "Supercross",
-    riderClass: "250", scoringPhase: "Main Event", scheduledEventId: `east-2024-${round}`,
+    // The Detroit score is the real-world bad row: its division is 250 but
+    // the riderClass field incorrectly says MXGP and its phase is blank.
+    riderClass: index === 0 ? "MXGP" : "250",
+    scoringPhase: index === 0 ? "" : "Main Event",
+    event: index === 0 ? "Detroit" : `Round ${round}`,
+    scheduledEventId: `east-2024-${round}`,
     round, place: tomViallePlaces2024[index]
   });
   east2024Scores.push({
@@ -172,6 +220,11 @@ for (let index = 0; index < east2024Rounds.length; index++) {
     round, place: haidenDeeganPlaces2024[index]
   });
 }
+east2024Scores.push({
+  riderName: "Guillem Farres", seasonYear: 2024, series: "SMX", division: "250",
+  riderClass: "MXGP", eventType: "Supercross", scoringPhase: "", event: "Detroit",
+  scheduledEventId: "east-2024-5", round: 5, place: 8
+});
 const east2024Database = {
   // A real archive season file has seasonYear === the historical year being
   // viewed. Today's profile may have moved both riders to 250 West; that must
@@ -191,8 +244,9 @@ const east2024Regions = api.buildSupercrossRiderPrimaryRegions(east2024Database,
 assert.equal(east2024Regions.get("tomvialle"), "east", "Tom Vialle's archived 2024 East results override his newer profile coast");
 assert.equal(east2024Regions.get("haidendeegan"), "east", "Haiden Deegan's archived 2024 East results override his newer profile coast");
 const east2024Totals = api.buildSupercrossRegionalChampionshipTotals(east2024Database, 2024, "East");
-assert.equal(east2024Totals.get("tomvialle"), 172, "Tom Vialle's 2024 250 East total is 172 points");
+assert.equal(east2024Totals.get("tomvialle"), 172, "Tom Vialle's 2024 250 East total includes his misclassified Detroit result");
 assert.equal(east2024Totals.get("haidendeegan"), 168, "Haiden Deegan's 2024 250 East total is 168 points");
+assert.equal(east2024Totals.get("guillemfarres"), 14, "Guillem Farres's misclassified 2024 Detroit result counts toward the 250 East total");
 
 // The mapping must override unreliable coast labels in the stored schedule.
 const regionForRound = round => {

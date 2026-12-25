@@ -1111,6 +1111,13 @@ function pointsRaceKind(value) {
   const isTripleCrownSeries = seriesCandidates.some(value => ["triplecrownseries", "triplecrown", "tcs", "can", "can250", "can450"].includes(value))
     || (!hasMxOnContext && ["triplecrownseries", "triplecrown", "tcs"].includes(key));
   if (isTripleCrownSeries) return "tripleCrownSeries";
+  // Event type describes the competition actually scored. A rider's saved
+  // riderClass can be stale or can describe their primary world championship
+  // even when the result is from an SMX 250/450 Supercross or Motocross round.
+  // Resolve these explicit off-road event types before MXGP/MX2 profile tags
+  // so valid domestic results are not misclassified as MXGP motos.
+  if (key === "supercross" || key.includes("supercross")) return "supercross";
+  if (key === "motocross" || key.includes("motocross")) return "motocross";
   const isMxgpSeries = seriesCandidates.some(value => value === "mxgp" || value === "mx2")
     || (!hasMxOnContext && (key === "mxgp" || key === "mx2"));
   if (isMxgpSeries) {
@@ -1134,8 +1141,6 @@ function pointsRaceKind(value) {
     if (phaseKey) return phaseKey.includes("sprint") ? "f1Sprint" : "f1";
     return key.includes("sprint") ? "f1Sprint" : "f1";
   }
-  if (key === "supercross" || key.includes("supercross")) return "supercross";
-  if (key === "motocross" || key.includes("motocross")) return "motocross";
   if (["smx", "supermotocross", "smxplayoffs", "supermotocrossplayoffs"].includes(key)) return "smx";
   return "";
 }
