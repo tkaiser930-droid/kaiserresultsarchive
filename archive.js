@@ -2762,6 +2762,38 @@ function sortHistory(records) {
   return sorted.flatMap(group => group.records.slice().sort((a, b) => historySessionOrder(a) - historySessionOrder(b) || (Date.parse(a.recordedAt || "") || 0) - (Date.parse(b.recordedAt || "") || 0) || Number(a.place || 999) - Number(b.place || 999)));
 }
 
+function athleteProfileDisplayAttribution(athlete, database) {
+  const nonMxOnRecords = findAthleteScore(database, athlete)
+    .filter(record => norm(record.series) !== "mxon" && norm(record.eventType) !== "mxon")
+    .slice()
+    .sort((a, b) => {
+      const dateDifference = (Date.parse(b.eventDate || "") || 0) - (Date.parse(a.eventDate || "") || 0);
+      if (dateDifference) return dateDifference;
+      const recordedDifference = (Date.parse(b.recordedAt || "") || 0) - (Date.parse(a.recordedAt || "") || 0);
+      if (recordedDifference) return recordedDifference;
+      return Number(b.round || 0) - Number(a.round || 0);
+    });
+
+  // The athlete directory can retain an outdated profile raceTeam value (for
+  // example, a nationality/team label). Scored race rows are the authoritative
+  // source for the actual racing team. MXON rows are excluded because they can
+  // represent a national team rather than the rider's regular race team.
+  const teamRecord = nonMxOnRecords.find(record =>
+    Object.prototype.hasOwnProperty.call(record || {}, "riderRaceTeam")
+    || Object.prototype.hasOwnProperty.call(record || {}, "raceTeam")
+  );
+  const manufacturerRecord = nonMxOnRecords.find(record => clean(record?.manufacturer));
+  const raceTeam = teamRecord
+    ? clean(Object.prototype.hasOwnProperty.call(teamRecord, "riderRaceTeam") ? teamRecord.riderRaceTeam : teamRecord.raceTeam)
+    : clean(athlete?.raceTeam ?? athlete?.riderRaceTeam);
+
+  return {
+    ...athlete,
+    raceTeam,
+    manufacturer: clean(manufacturerRecord?.manufacturer) || clean(athlete?.manufacturer)
+  };
+}
+
 async function loadAllSeasonsForProfile(onProgress) {
   const years = seasonYears();
   const results = new Map();
@@ -2891,14 +2923,15 @@ function renderHistoryRaceDetail(dialog, year, recordId, resultGroupId) {
 async function openAthleteProfile(athlete, sourceYear) {
   const dialog = $("athleteDetailDialog");
   const request = ++state.profileRequest;
-  dialog._archiveAthlete = athlete;
   const currentDatabase = state.seasons.get(Number(sourceYear)) || state.database;
-  const currentScores = findAthleteScore(currentDatabase, athlete);
+  const profileAthlete = athleteProfileDisplayAttribution(athlete, currentDatabase);
+  dialog._archiveAthlete = profileAthlete;
+  const currentScores = findAthleteScore(currentDatabase, profileAthlete);
   dialog.innerHTML = `<div class="athlete-detail-shell">
-    ${athleteProfileBrandBanner(athlete)}
+    ${athleteProfileBrandBanner(profileAthlete)}
     <div class="archive-profile-banner"><strong>Kaiser Motorsports Results Archive</strong><span>Athlete history · ${esc(sourceYear)}</span></div>
-    <header class="athlete-detail-header"><div><p class="eyebrow">ATHLETE PROFILE</p><h2 class="athlete-profile-title">${athleteFlagPairHTML(athlete.nationality, athlete.nationalityRegion)}<span>${athleteProfileNumberPlateHTML(athlete)}</span><span>${esc(athlete.name || "Unknown athlete")}</span></h2><p class="athlete-detail-affiliations">${esc(athleteSeriesList(athlete).join(" · ") || "Series not listed")}</p></div><button type="button" class="athlete-detail-close" data-close-profile aria-label="Close athlete profile">Close ✕</button></header>
-    <div class="athlete-detail-meta"><span>Race Team: ${esc(athlete.raceTeam || "Not listed")}</span><span>Manufacturer: ${esc(athlete.manufacturer || "Not listed")}</span></div>
+    <header class="athlete-detail-header"><div><p class="eyebrow">ATHLETE PROFILE</p><h2 class="athlete-profile-title">${athleteFlagPairHTML(profileAthlete.nationality, profileAthlete.nationalityRegion)}<span>${athleteProfileNumberPlateHTML(profileAthlete)}</span><span>${esc(profileAthlete.name || "Unknown athlete")}</span></h2><p class="athlete-detail-affiliations">${esc(athleteSeriesList(profileAthlete).join(" · ") || "Series not listed")}</p></div><button type="button" class="athlete-detail-close" data-close-profile aria-label="Close athlete profile">Close ✕</button></header>
+    <div class="athlete-detail-meta"><span>Race Team: ${esc(profileAthlete.raceTeam || "Not listed")}</span><span>Manufacturer: ${esc(profileAthlete.manufacturer || "Not listed")}</span></div>
     <div class="athlete-detail-stats" id="archiveCareerStats"><div><strong>${currentScores.length.toLocaleString()}</strong><span>${esc(sourceYear)} recorded segments</span></div><div><strong>—</strong><span>Career rounds</span></div><div><strong>—</strong><span>Career segments</span></div><div><strong>—</strong><span>Career podiums</span></div></div>
     <section class="athlete-detail-results archive-profile-results" id="archiveProfileResults"><div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3><span>All saved seasons</span></div><div class="archive-profile-loading">Loading the athlete's saved results across seasons…</div></section>
     <section class="athlete-race-detail archive-race-detail" id="athleteRaceDetail" hidden></section>
@@ -2911,14 +2944,14 @@ async function openAthleteProfile(athlete, sourceYear) {
       if (loading) loading.textContent = `Loading season files from LeagueSave… ${complete} of ${total}`;
     });
     if (request !== state.profileRequest || !dialog.isConnected) return;
-    const career = makeCareerHistory(athlete, seasons);
+    const career = makeCareerHistory(profileAthlete, seasons);
     const stats = dialog.querySelector("#archiveCareerStats");
     stats.innerHTML = `<div><strong>${currentScores.length.toLocaleString()}</strong><span>${esc(sourceYear)} recorded segments</span></div><div><strong>${Number(career.rounds || 0).toLocaleString()}</strong><span>Career rounds</span></div><div><strong>${Number(career.segments || 0).toLocaleString()}</strong><span>Career segments</span></div><div><strong>${Number(career.podiums || 0).toLocaleString()}</strong><span>Career podiums</span></div>`;
     const breakdown = career.breakdown.length ? `<div class="archive-career-breakdown"><h4>Career results by series and class</h4><div class="table"><table><thead><tr><th>Series</th><th>Class</th><th>Rounds</th><th>Recorded Segments</th><th>Podiums</th></tr></thead><tbody>${career.breakdown.map(item => `<tr><td>${esc(item.series)}</td><td>${esc(item.division)}</td><td>${item.rounds.toLocaleString()}</td><td>${item.segments.toLocaleString()}</td><td>${item.podiums.toLocaleString()}</td></tr>`).join("")}</tbody></table></div></div>` : "";
     const recent = career.records.slice(0, 10);
     const older = career.records.slice(10);
-    const columns = `<div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Manufacturer</th><th>Race Team</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${recent.map(record => historyRow(record, athlete)).join("")}</tbody></table></div>`;
-    const olderTable = older.length ? `<details class="historical-profile-season"><summary>Show ${older.length.toLocaleString()} older scored segment${older.length === 1 ? "" : "s"}</summary><div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Manufacturer</th><th>Race Team</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${older.map(record => historyRow(record, athlete)).join("")}</tbody></table></div></details>` : "";
+    const columns = `<div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Manufacturer</th><th>Race Team</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${recent.map(record => historyRow(record, profileAthlete)).join("")}</tbody></table></div>`;
+    const olderTable = older.length ? `<details class="historical-profile-season"><summary>Show ${older.length.toLocaleString()} older scored segment${older.length === 1 ? "" : "s"}</summary><div class="table"><table><thead><tr><th>Season</th><th>Series</th><th>Class / Session</th><th>Number</th><th>Manufacturer</th><th>Race Team</th><th>Event / Round</th><th>Finish</th><th>Bonuses</th><th>Race Date</th></tr></thead><tbody>${older.map(record => historyRow(record, profileAthlete)).join("")}</tbody></table></div></details>` : "";
     const warning = career.missingYears.length ? `<p class="muted">Some season files could not be loaded: ${career.missingYears.join(", ")}. Displayed career totals include the seasons that were available.</p>` : "";
     const resultBlock = career.records.length ? `${breakdown}${columns}${olderTable}` : '<p class="muted">No scored race results have been recorded for this athlete in the saved seasons.</p>';
     dialog.querySelector("#archiveProfileResults").innerHTML = `<div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3><span>${career.records.length.toLocaleString()} results · ${new Set(career.records.map(record => record.seasonYear)).size} seasons</span></div>${resultBlock}${warning}<p class="archive-career-footnote">Rounds count each scheduled event once within a series, even when multiple motos or qualifying sessions are recorded.</p>`;

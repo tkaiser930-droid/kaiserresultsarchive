@@ -21,7 +21,7 @@ assert.match(js, /if \(knownRaceTeam\) \{[\s\S]*?config = knownRaceTeam/);
 assert.match(js, /function renderEntityHistory\(kind\)/);
 assert.match(js, /ensureEntityHistory\(\)/);
 assert.match(js, /loadAllSeasonsForProfile/);
-assert.match(js, /Race Team: \$\{esc\(athlete\.raceTeam/);
+assert.match(js, /Race Team: \$\{esc\(profileAthlete\.raceTeam/);
 assert.match(js, /<th>Race Team<\/th>/);
 assert.match(js, /<th>Manufacturer<\/th>/);
 assert.match(css, /archive-view \.directory-choice/);

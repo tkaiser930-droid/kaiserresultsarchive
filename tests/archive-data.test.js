@@ -53,8 +53,8 @@ assert.match(client, /function athletePlateSnapshotFromRecord\(athlete, record\)
 assert.match(client, /function athleteProfileNumberPlateHTML\(athlete\)/);
 assert.match(client, /function athleteHistoryNumberPlateHTML\(athlete, result\)/);
 assert.match(client, /function historyRow\(record, athlete\)/);
-assert.match(client, /recent\.map\(record => historyRow\(record, athlete\)\)/);
-assert.match(client, /older\.map\(record => historyRow\(record, athlete\)\)/);
+assert.match(client, /recent\.map\(record => historyRow\(record, profileAthlete\)\)/);
+assert.match(client, /older\.map\(record => historyRow\(record, profileAthlete\)\)/);
 assert.doesNotMatch(client, /profileNumber\.innerHTML/);
 assert.match(client, /Career rounds/);
 assert.match(client, /Career results by series and class/);

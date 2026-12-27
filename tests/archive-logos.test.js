@@ -86,7 +86,7 @@ assert.match(js, /class=\\?"brand-badge archive-manufacturer/);
 assert.match(js, /function historicalSelectedBrandHTML\(record\)/);
 assert.match(js, /function athleteProfileBrandBanner\(athlete\)/);
 assert.match(js, /historicalSelectedBrandHTML\(record\)/);
-assert.match(js, /\$\{athleteProfileBrandBanner\(athlete\)\}/);
+assert.match(js, /\$\{athleteProfileBrandBanner\(profileAthlete\)\}/);
 // Athlete profile branding remains logo-only: preserve the existing logo source and fit classes.
 assert.match(js, /class="athlete-manufacturer-logo \${logoClass}"/);
 assert.match(js, /logoLabel = "Race team"/);
