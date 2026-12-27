@@ -1027,17 +1027,48 @@ function historicalSelectedBrandHTML(record) {
   return `<div class="historical-race-selected-brand-logo-wrap">${manufacturerLogoHTML(record.manufacturer || "Unknown Manufacturer")}</div>`;
 }
 
+function athleteProfileUsesManufacturerColorTeamLogo(athlete) {
+  const isTargetSeries = value => {
+    const key = norm(value);
+    return ["smx", "250", "450", "can", "can250", "can450", "triplecrownseries", "mxgp", "mx2"].includes(key)
+      || /^(250|450)(east|west)$/.test(key);
+  };
+  // The primary series is authoritative: an MXON MXGP-class rider must keep
+  // MXON's existing flag/manufacturer treatment rather than inheriting MXGP.
+  const primarySeries = clean(athlete?.primarySeries);
+  if (primarySeries) return isTargetSeries(primarySeries);
+  return [athlete?.class, athlete?.riderClass, athlete?.category].some(isTargetSeries);
+}
+
 function athleteProfileBrandBanner(athlete) {
-  const isTeamSeries = isTeamColorSeries({ series: athlete?.primarySeries, division: athlete?.class, class: athlete?.class });
+  const seriesRecord = { series: athlete?.primarySeries, division: athlete?.class, class: athlete?.class };
+  const isTeamSeries = isTeamColorSeries(seriesRecord);
+  const isManufacturerColorTeamLogo = !isTeamSeries && athleteProfileUsesManufacturerColorTeamLogo(athlete);
   const teamName = clean(athlete?.raceTeam);
-  let config, logoLabel;
+  let config, logoLabel, bannerCopy = "";
   if (isTeamSeries && teamName) {
+    // F1 and MotoGP retain their existing race-team-colour banner treatment.
     logoLabel = "Race team";
     if (isMotoGPKTMFactoryTeam({ series: athlete?.primarySeries || athlete?.class, division: athlete?.primarySeries || athlete?.class, riderRaceTeam: teamName })) {
       const ktm = BRAND.KTM || {};
       const team = raceTeamBrand(teamName) || {};
       config = { ...ktm, color: team.color || ktm.color, image: brandImageSource("KTM"), fit: ktm.fit || "square" };
     } else config = raceTeamBrand(teamName) || { color: "#344054", image: "", fit: "wide" };
+  } else if (isManufacturerColorTeamLogo && teamName) {
+    // SMX, Triple Crown Series and MXGP use the manufacturer's colour as the
+    // banner, but show the saved race-team logo and name in that banner.
+    logoLabel = "Race team";
+    const manufacturer = clean(athlete?.manufacturer) || "Unknown Manufacturer";
+    const manufacturerBrand = BRAND[brandKey(manufacturer)] || {};
+    const teamBrand = raceTeamBrand(teamName) || {};
+    config = {
+      ...manufacturerBrand,
+      color: mcolor(manufacturer),
+      image: teamBrand.image || "",
+      fallbackImage: teamBrand.fallbackImage || "",
+      fit: teamBrand.fit || "wide"
+    };
+    bannerCopy = `<div class="athlete-manufacturer-banner-copy"><span>Race Team</span><strong>${esc(teamName)}</strong></div>`;
   } else {
     logoLabel = "Manufacturer";
     const manufacturer = clean(athlete?.manufacturer) || "Unknown Manufacturer";
@@ -1052,9 +1083,10 @@ function athleteProfileBrandBanner(athlete) {
   const logoClass = config.fit === "square" ? "square" : config.fit === "wide" ? "wide" : "standard";
   const image = config.image || "";
   const fallback = config.fallbackImage || "";
-  // Keep the original series-specific logo, image source, fit and brand-colour banner;
-  // only the visible race-team/manufacturer name copy is omitted.
-  return `<div class="athlete-manufacturer-banner athlete-logo-only-banner" style="--athlete-mfr-color:${esc(color)};--athlete-mfr-ink:${ink}" aria-label="${logoLabel} logo"><div class="athlete-manufacturer-banner-brand">${image ? `<img class="athlete-manufacturer-logo ${logoClass}" src="${esc(image)}" ${fallback ? `data-fallback="${esc(fallback)}"` : ""} alt="${logoLabel} logo" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback='';}else{this.onerror=null;this.hidden=true;}">` : ""}</div></div>`;
+  const bannerClass = bannerCopy ? "athlete-manufacturer-team-banner" : "athlete-logo-only-banner";
+  const ariaLabel = bannerCopy ? `${logoLabel}: ${teamName}; manufacturer colour banner` : `${logoLabel} logo`;
+  // F1/MotoGP and manufacturer-only profiles preserve their prior logo treatment.
+  return `<div class="athlete-manufacturer-banner ${bannerClass}" style="--athlete-mfr-color:${esc(color)};--athlete-mfr-ink:${ink}" aria-label="${esc(ariaLabel)}"><div class="athlete-manufacturer-banner-brand">${image ? `<img class="athlete-manufacturer-logo ${logoClass}" src="${esc(image)}" ${fallback ? `data-fallback="${esc(fallback)}"` : ""} alt="${logoLabel} logo" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback='';}else{this.onerror=null;this.hidden=true;}">` : ""}${bannerCopy}</div></div>`;
 }
 function isPertaminaVR46Team(value) {
   const key = norm(typeof value === "object" ? (value?.riderRaceTeam || value?.raceTeam || "") : value);
