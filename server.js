@@ -88,6 +88,86 @@ function validYear(value) {
   return Number.isInteger(year) && year >= 2010 && year <= 2099;
 }
 
+// Rider profile images stay in LeagueSave, but full data URLs are never sent
+// with season payloads. Each season response carries only a small availability
+// marker; the browser requests one image at a time when a rider is clicked.
+const ATHLETE_PROFILE_IMAGE_MAX_DATA_URL_LENGTH = 1400000;
+const ATHLETE_PROFILE_IMAGE_MAX_BYTES = 1024 * 1024;
+const ATHLETE_PROFILE_IMAGE_DATA_URL_PATTERN = /^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/;
+function athleteProfileImageBytesMatchType(type, bytes) {
+  if (!bytes.length) return false;
+  if (type === "jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (type === "png") return bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+  if (type === "gif") return bytes.length >= 6 && ["GIF87a", "GIF89a"].includes(bytes.subarray(0, 6).toString("ascii"));
+  if (type === "webp") return bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP";
+  return false;
+}
+function athleteProfileImageValue(record) {
+  const image = typeof record?.profileImage === "string" ? record.profileImage.trim() : "";
+  if (!image || image.length > ATHLETE_PROFILE_IMAGE_MAX_DATA_URL_LENGTH) return "";
+  const match = image.match(ATHLETE_PROFILE_IMAGE_DATA_URL_PATTERN);
+  if (!match || match[2].length % 4 !== 0) return "";
+  const bytes = Buffer.from(match[2], "base64");
+  if (!bytes.length || bytes.length > ATHLETE_PROFILE_IMAGE_MAX_BYTES) return "";
+  return athleteProfileImageBytesMatchType(match[1], bytes) ? image : "";
+}
+function athleteProfileImageCandidate(record) {
+  const image = typeof record?.profileImage === "string" ? record.profileImage.trim() : "";
+  if (!image || image.length > ATHLETE_PROFILE_IMAGE_MAX_DATA_URL_LENGTH) return false;
+  const match = image.match(ATHLETE_PROFILE_IMAGE_DATA_URL_PATTERN);
+  if (!match || match[2].length % 4 !== 0) return false;
+  const padding = match[2].endsWith("==") ? 2 : match[2].endsWith("=") ? 1 : 0;
+  const bytes = match[2].length / 4 * 3 - padding;
+  return bytes > 0 && bytes <= ATHLETE_PROFILE_IMAGE_MAX_BYTES;
+}
+function publicAthleteProfileRecord(record) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) return record;
+  const copy = { ...record };
+  const available = athleteProfileImageCandidate(record);
+  delete copy.profileImage;
+  delete copy.profileImageAvailable;
+  if (available) copy.profileImageAvailable = true;
+  return copy;
+}
+function publicTeamProfileRecord(team) {
+  if (!team || typeof team !== "object" || Array.isArray(team)) return team;
+  const copy = { ...team };
+  delete copy.profileImage;
+  delete copy.profileImageAvailable;
+  if (Array.isArray(team.roster)) copy.roster = team.roster.map(publicAthleteProfileRecord);
+  return copy;
+}
+function publicArchiveDatabase(database) {
+  if (!database || typeof database !== "object" || Array.isArray(database)) return database;
+  const source = database.state && typeof database.state === "object" && !Array.isArray(database.state) ? database.state : null;
+  if (!source) return database;
+  const state = { ...source };
+  if (Array.isArray(source.kaiserFantasyAthletes)) state.kaiserFantasyAthletes = source.kaiserFantasyAthletes.map(publicAthleteProfileRecord);
+  if (Array.isArray(source.kaiserFantasyTeams)) state.kaiserFantasyTeams = source.kaiserFantasyTeams.map(publicTeamProfileRecord);
+  return { ...database, state };
+}
+function normalizedProfileName(value) {
+  return String(value || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+function findAthleteProfileImageRecord(state, request = {}) {
+  const wantedId = String(request.id ?? "").trim();
+  const wantedName = normalizedProfileName(request.name || "");
+  const wantedClass = normalizedProfileName(request.athleteClass || request.class || "");
+  const matches = list => {
+    if (wantedId) {
+      const byId = list.find(athlete => String(athlete?.id ?? athlete?.riderId ?? "").trim() === wantedId);
+      if (byId) return byId;
+    }
+    if (!wantedName) return null;
+    const named = list.filter(athlete => normalizedProfileName(athlete?.name || athlete?.riderName) === wantedName);
+    if (!wantedClass) return named.length === 1 ? named[0] : (named[0] || null);
+    const classMatches = named.filter(athlete => [athlete?.primarySeries, athlete?.class, athlete?.riderClass].some(value => normalizedProfileName(value) === wantedClass));
+    return classMatches.length ? classMatches[0] : null;
+  };
+  const roster = Array.isArray(state?.kaiserFantasyTeams) ? state.kaiserFantasyTeams.flatMap(team => Array.isArray(team?.roster) ? team.roster : []) : [];
+  return matches(Array.isArray(state?.kaiserFantasyAthletes) ? state.kaiserFantasyAthletes : []) || matches(roster);
+}
+
 async function loadSeasonDatabase(year, activeYear, options = {}) {
   const target = Number(year);
   if (!validYear(target)) {
@@ -187,13 +267,33 @@ async function handle(req, res) {
     return send(res, 200, { ok: true, seasonYear: year, sourceDiagnostics: database.sourceDiagnostics || null });
   }
 
+  if (url.pathname === "/api/archive/profile-image") {
+    const year = Number(url.searchParams.get("year"));
+    if (!validYear(year)) return send(res, 400, { error: "A season year from 2010 through 2099 is required." });
+    const athleteId = String(url.searchParams.get("id") || "").trim();
+    const athleteName = String(url.searchParams.get("name") || "").trim();
+    if (!athleteId && !athleteName) return send(res, 400, { error: "An athlete ID or name is required." });
+    const index = await mainSeasonReader.getSeasonIndex(forceRefresh);
+    const activeYear = Number(index.activeYear || 2027);
+    const database = await loadSeasonDatabase(year, activeYear, { force: forceRefresh });
+    const record = findAthleteProfileImageRecord(database.state, {
+      id: athleteId, name: athleteName, athleteClass: url.searchParams.get("class") || ""
+    });
+    return send(res, 200, {
+      ok: true, seasonYear: year, found: !!record,
+      athleteId: String(record?.id ?? record?.riderId ?? athleteId),
+      profileImage: record ? athleteProfileImageValue(record) : "",
+      updatedAt: Number(database.keyUpdatedAt?.kaiserFantasyAthletes || database.savedAt || 0)
+    });
+  }
+
   if (url.pathname === "/api/archive/season") {
     const year = Number(url.searchParams.get("year"));
     if (!validYear(year)) return send(res, 400, { error: "A season year from 2010 through 2099 is required." });
     const index = await mainSeasonReader.getSeasonIndex(forceRefresh);
     const activeYear = Number(index.activeYear || 2027);
     const database = await loadSeasonDatabase(year, activeYear, { force: forceRefresh });
-    return send(res, 200, database);
+    return send(res, 200, publicArchiveDatabase(database));
   }
 
   serveStatic(req, res, url.pathname);

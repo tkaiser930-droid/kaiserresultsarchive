@@ -13,6 +13,8 @@ const state = {
   athletes: [],
   activeView: "races",
   profileRequest: 0,
+  profileImages: new Map(),
+  profileImagePromises: new Map(),
   entityHistory: null,
   entityHistoryPromise: null,
   forceReloadAll: false
@@ -24,6 +26,85 @@ const norm = value => clean(value).toLowerCase().replace(/[^a-z0-9]/g, "");
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const asArray = value => Array.isArray(value) ? value : [];
 const seriesOrder = ["SMX", "Triple Crown Series", "MXGP", "MXON", "MotoGP", "F1"];
+
+/* Rider profile images are optional data URLs stored on athlete records in LeagueSave. */
+const ATHLETE_PROFILE_IMAGE_MAX_DATA_URL_LENGTH = 1400000;
+const ATHLETE_PROFILE_IMAGE_MAX_BYTES = 1024 * 1024;
+const ATHLETE_PROFILE_IMAGE_DATA_URL_PATTERN = /^data:image\/(?:jpeg|png|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/;
+function athleteProfileImageBase64Bytes(base64) {
+  const value = typeof base64 === "string" ? base64 : "";
+  if (!value || value.length % 4 !== 0) return 0;
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  return value.length / 4 * 3 - padding;
+}
+function validAthleteProfileImageDataUrl(value) {
+  const image = typeof value === "string" ? value.trim() : "";
+  if (!image || image.length > ATHLETE_PROFILE_IMAGE_MAX_DATA_URL_LENGTH) return false;
+  const match = image.match(ATHLETE_PROFILE_IMAGE_DATA_URL_PATTERN);
+  if (!match) return false;
+  const bytes = athleteProfileImageBase64Bytes(match[1]);
+  return bytes > 0 && bytes <= ATHLETE_PROFILE_IMAGE_MAX_BYTES;
+}
+function athleteProfileImage(athlete) {
+  const value = typeof athlete?.profileImage === "string" ? athlete.profileImage.trim() : "";
+  return validAthleteProfileImageDataUrl(value) ? value : "";
+}
+function athleteProfilePhotoHTML(athlete, imageOverride) {
+  const image = imageOverride === undefined
+    ? athleteProfileImage(athlete)
+    : (validAthleteProfileImageDataUrl(imageOverride) ? imageOverride.trim() : "");
+  if (!image) return "";
+  return `<img class="athlete-detail-profile-image" src="${esc(image)}" alt="${esc(clean(athlete?.name) || "Unknown athlete")} profile photo">`;
+}
+function athleteProfileImageCacheKey(athlete, year) {
+  return `${Number(year) || ""}|${clean(athlete?.id)}|${norm(athlete?.name)}|${norm(athlete?.primarySeries || athlete?.class || athlete?.riderClass)}`;
+}
+async function loadArchiveAthleteProfileImage(athlete, year) {
+  const inline = athleteProfileImage(athlete);
+  if (inline) return inline;
+  if (athlete?.profileImageAvailable !== true) return "";
+  const key = athleteProfileImageCacheKey(athlete, year);
+  if (state.profileImages.has(key)) return state.profileImages.get(key);
+  if (state.profileImagePromises.has(key)) return state.profileImagePromises.get(key);
+  const task = (async () => {
+    try {
+      const params = new URLSearchParams({ year: String(year) });
+      if (clean(athlete?.id)) params.set("id", clean(athlete.id));
+      if (clean(athlete?.name)) params.set("name", clean(athlete.name));
+      const riderClass = clean(athlete?.primarySeries || athlete?.class || athlete?.riderClass);
+      if (riderClass) params.set("class", riderClass);
+      const payload = await apiJson(`/profile-image?${params.toString()}`);
+      const candidate = typeof payload?.profileImage === "string" ? payload.profileImage.trim() : "";
+      const image = validAthleteProfileImageDataUrl(candidate) ? candidate : "";
+      state.profileImages.set(key, image);
+      return image;
+    } catch {
+      return "";
+    }
+  })();
+  state.profileImagePromises.set(key, task);
+  try { return await task; }
+  finally { if (state.profileImagePromises.get(key) === task) state.profileImagePromises.delete(key); }
+}
+function applyAthleteProfilePhoto(dialog, athlete, image) {
+  if (!dialog || !validAthleteProfileImageDataUrl(image)) return false;
+  const shell = dialog.querySelector(".athlete-detail-shell");
+  if (!shell || shell.querySelector(".athlete-detail-profile-image")) return false;
+  const children = Array.from(shell.children || []);
+  if (children.length < 2) return false;
+  const body = document.createElement("div");
+  body.className = "athlete-profile-body";
+  const photo = document.createElement("img");
+  photo.className = "athlete-detail-profile-image";
+  photo.src = image.trim();
+  photo.alt = `${clean(athlete?.name) || "Unknown athlete"} profile photo`;
+  const content = document.createElement("div");
+  content.className = "athlete-profile-content";
+  for (const node of children.slice(1)) content.append(node);
+  body.append(photo, content);
+  shell.append(body);
+  return true;
+}
 
 /* Original Kaiser Family Fantasy manufacturer and race-team logo mappings. */
 const BRAND={
@@ -2925,18 +3006,25 @@ async function openAthleteProfile(athlete, sourceYear) {
   const request = ++state.profileRequest;
   const currentDatabase = state.seasons.get(Number(sourceYear)) || state.database;
   const profileAthlete = athleteProfileDisplayAttribution(athlete, currentDatabase);
+  const inlineProfileImage = athleteProfileImage(profileAthlete);
+  const cachedProfileImage = inlineProfileImage || state.profileImages.get(athleteProfileImageCacheKey(profileAthlete, sourceYear)) || "";
+  const profileImageHTML = athleteProfilePhotoHTML(profileAthlete, cachedProfileImage);
   dialog._archiveAthlete = profileAthlete;
   const currentScores = findAthleteScore(currentDatabase, profileAthlete);
-  dialog.innerHTML = `<div class="athlete-detail-shell">
-    ${athleteProfileBrandBanner(profileAthlete)}
-    <div class="archive-profile-banner"><strong>Kaiser Motorsports Results Archive</strong><span>Athlete history · ${esc(sourceYear)}</span></div>
+  const profileContentHTML = `<div class="archive-profile-banner"><strong>Kaiser Motorsports Results Archive</strong><span>Athlete history · ${esc(sourceYear)}</span></div>
     <header class="athlete-detail-header"><div><p class="eyebrow">ATHLETE PROFILE</p><h2 class="athlete-profile-title">${athleteFlagPairHTML(profileAthlete.nationality, profileAthlete.nationalityRegion)}<span>${athleteProfileNumberPlateHTML(profileAthlete)}</span><span>${esc(profileAthlete.name || "Unknown athlete")}</span></h2><p class="athlete-detail-affiliations">${esc(athleteSeriesList(profileAthlete).join(" · ") || "Series not listed")}</p></div><button type="button" class="athlete-detail-close" data-close-profile aria-label="Close athlete profile">Close ✕</button></header>
     <div class="athlete-detail-meta"><span>Race Team: ${esc(profileAthlete.raceTeam || "Not listed")}</span><span>Manufacturer: ${esc(profileAthlete.manufacturer || "Not listed")}</span></div>
     <div class="athlete-detail-stats" id="archiveCareerStats"><div><strong>${currentScores.length.toLocaleString()}</strong><span>${esc(sourceYear)} recorded segments</span></div><div><strong>—</strong><span>Career rounds</span></div><div><strong>—</strong><span>Career segments</span></div><div><strong>—</strong><span>Career podiums</span></div></div>
     <section class="athlete-detail-results archive-profile-results" id="archiveProfileResults"><div class="athlete-detail-results-heading"><h3>Most Recent Scored Results</h3><span>All saved seasons</span></div><div class="archive-profile-loading">Loading the athlete's saved results across seasons…</div></section>
-    <section class="athlete-race-detail archive-race-detail" id="athleteRaceDetail" hidden></section>
-  </div>`;
+    <section class="athlete-race-detail archive-race-detail" id="athleteRaceDetail" hidden></section>`;
+  dialog.innerHTML = `<div class="athlete-detail-shell">${athleteProfileBrandBanner(profileAthlete)}${profileImageHTML ? `<div class="athlete-profile-body">${profileImageHTML}<div class="athlete-profile-content">${profileContentHTML}</div></div>` : profileContentHTML}</div>`;
   if (typeof dialog.showModal === "function") { if (!dialog.open) dialog.showModal(); } else dialog.setAttribute("open", "");
+  if (!cachedProfileImage && profileAthlete?.profileImageAvailable === true) {
+    loadArchiveAthleteProfileImage(profileAthlete, sourceYear).then(image => {
+      if (request !== state.profileRequest || !dialog.isConnected || !dialog.open) return;
+      applyAthleteProfilePhoto(dialog, profileAthlete, image);
+    });
+  }
   try {
     const seasons = await loadAllSeasonsForProfile((complete, total) => {
       if (request !== state.profileRequest) return;
@@ -3505,6 +3593,8 @@ function bindEvents() {
       state.activeYear = Number(state.index.activeYear || state.activeYear);
       state.seasons.clear();
       state.seasonPromises.clear();
+      state.profileImages.clear();
+      state.profileImagePromises.clear();
       state.entityHistory = null;
       state.entityHistoryPromise = null;
       const options = seasonYears().map(year => ({ value: String(year), label: `${year}${year === state.activeYear ? " · Current" : ""}` }));

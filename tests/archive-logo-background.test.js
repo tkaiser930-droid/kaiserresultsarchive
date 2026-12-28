@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const server = fs.readFileSync(path.join(root, "server.js"), "utf8");
 const renderer = fs.readFileSync(path.join(root, "archive.js"), "utf8");
 
-assert.match(html, /href="styles\.css"[\s\S]*href="archive\.css\?v=20261226-athlete-profile-team-logos"/, "The cache-busted archive stylesheet must load after the source stylesheet");
+assert.match(html, /href="styles\.css"[\s\S]*href="archive\.css\?v=20261227e-athlete-profile-images"/, "The cache-busted archive stylesheet must load after the source stylesheet");
 assert.match(
   css,
   /\.archive-wrap \.archive-manufacturer img,[\s\S]*?\.archive-wrap \.brand-badge img,[\s\S]*?\.archive-wrap \.archive-manufacturer-mark,[\s\S]*?\.archive-wrap \.athlete-manufacturer-logo,[\s\S]*?\.archive-wrap \.historical-race-selected-brand-logo-wrap,[\s\S]*?\.archive-wrap \.historical-race-selected-brand-logo,[\s\S]*?\.archive-wrap \.historical-race-selected-brand-fallback\s*\{\s*background:\s*#ffffff\s*!important;\s*background-color:\s*#ffffff\s*!important;/,

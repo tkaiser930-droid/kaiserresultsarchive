@@ -41,6 +41,8 @@ assert.match(server, /req\.method !== "GET" && req\.method !== "HEAD"/);
 assert.match(server, /This archive is read-only/);
 assert.match(server, /\/api\/archive\/seasons/);
 assert.match(server, /\/api\/archive\/season/);
+assert.match(server, /\/api\/archive\/profile-image/);
+assert.match(server, /publicArchiveDatabase\(database\)/);
 assert.match(server, /options\.force/);
 assert.doesNotMatch(server, /loadSeasonDatabaseFromGithub/);
 assert.doesNotMatch(server, /function applySeasonOverlay/);
@@ -93,6 +95,7 @@ for (const required of [
 
 const compressed = value => zlib.gzipSync(Buffer.from(JSON.stringify(value))).toString("base64");
 const plain = value => Buffer.from(JSON.stringify(value)).toString("base64");
+const PROFILE_IMAGE_DATA_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
 const base2024 = {
   version: 1, seasonYear: 2024, archived: true, savedAt: 1000,
@@ -115,9 +118,9 @@ const stateOverlay2024 = {
   keyUpdatedAt: { kaiserFantasyAthletes: 200, kaiserFantasyTeams: 200 },
   state: {},
   entityUpserts: {
-    "kaiserFantasyAthletes::r1": { key: "kaiserFantasyAthletes", id: "r1", value: { id: "r1", name: "Updated Rider", number: "8", raceTeam: "Updated Team" } },
-    "kaiserFantasyAthletes::r3": { key: "kaiserFantasyAthletes", id: "r3", value: { id: "r3", name: "Overlay Rider", number: "3" } },
-    "kaiserFantasyTeams::t1": { key: "kaiserFantasyTeams", id: "t1", value: { id: "t1", name: "Updated Team" } }
+    "kaiserFantasyAthletes::r1": { key: "kaiserFantasyAthletes", id: "r1", value: { id: "r1", name: "Updated Rider", number: "8", raceTeam: "Updated Team", primarySeries: "450", profileImage: PROFILE_IMAGE_DATA_URL } },
+    "kaiserFantasyAthletes::r3": { key: "kaiserFantasyAthletes", id: "r3", value: { id: "r3", name: "Overlay Rider", number: "3", profileImage: "javascript:alert(1)" } },
+    "kaiserFantasyTeams::t1": { key: "kaiserFantasyTeams", id: "t1", value: { id: "t1", name: "Updated Team", roster: [{ id: "r1", name: "Updated Rider", primarySeries: "450", profileImage: PROFILE_IMAGE_DATA_URL }] } }
   },
   entityDeletes: [{ key: "kaiserFantasyAthletes", id: "r2" }]
 };
@@ -256,6 +259,37 @@ async function integrationCheck() {
     assert.equal(split.sourceDiagnostics.keyUpdatedAt.kaiserFantasyAthletes, 200);
     assert.equal(split.sourceDiagnostics.keyUpdatedAt.kaiserFantasyScores, 300);
     assert.deepEqual(split.sourceDiagnostics.effective, { athletes: 2, teams: 1, scores: 2 });
+    // Profile images stay in the LeagueSave season file but are stripped from
+    // the season payload; only a tiny availability marker is sent.
+    const publicRider = split.state.kaiserFantasyAthletes.find(item => item.id === "r1");
+    assert.equal(publicRider.profileImageAvailable, true, "a rider with a stored image is marked available in the archive season payload");
+    assert.equal(Object.prototype.hasOwnProperty.call(publicRider, "profileImage"), false, "the archive season payload never includes profile image data URLs");
+    assert.equal(JSON.stringify(split).includes(PROFILE_IMAGE_DATA_URL), false, "no profile image data URL is transferred with the season payload");
+    const invalidRider = split.state.kaiserFantasyAthletes.find(item => item.id === "r3");
+    assert.equal(Object.prototype.hasOwnProperty.call(invalidRider, "profileImage"), false, "invalid profile image data is stripped from the season payload");
+    assert.equal(Object.prototype.hasOwnProperty.call(invalidRider, "profileImageAvailable"), false, "invalid profile image data is not advertised as available");
+    assert.equal(Object.prototype.hasOwnProperty.call(split.state.kaiserFantasyTeams[0].roster[0], "profileImage"), false, "roster copies strip profile image data from the season payload");
+    assert.equal(split.state.kaiserFantasyTeams[0].roster[0].profileImageAvailable, true, "roster copies keep only the lightweight availability marker");
+    const riderImageResponse = await fetch(`${base}/api/archive/profile-image?year=2024&id=r1`);
+    assert.equal(riderImageResponse.status, 200);
+    const riderImage = await riderImageResponse.json();
+    assert.equal(riderImage.found, true, "the on-demand endpoint finds the clicked rider");
+    assert.equal(riderImage.athleteId, "r1");
+    assert.equal(riderImage.profileImage, PROFILE_IMAGE_DATA_URL, "the on-demand endpoint returns only the clicked rider's validated image");
+    const riderImageByName = await (await fetch(`${base}/api/archive/profile-image?year=2024&name=Updated%20Rider&class=450`)).json();
+    assert.equal(riderImageByName.profileImage, PROFILE_IMAGE_DATA_URL, "the on-demand endpoint can resolve a rider by name and class");
+    const invalidRiderImage = await (await fetch(`${base}/api/archive/profile-image?year=2024&id=r3`)).json();
+    assert.equal(invalidRiderImage.profileImage, "", "invalid stored image data is never returned by the on-demand endpoint");
+    const missingRiderImage = await (await fetch(`${base}/api/archive/profile-image?year=2024&id=missing`)).json();
+    assert.equal(missingRiderImage.found, false);
+    assert.equal(missingRiderImage.profileImage, "", "a rider without an image returns an empty on-demand result");
+    assert.equal((await fetch(`${base}/api/archive/profile-image?year=2024`)).status, 400, "the on-demand endpoint requires a rider identifier");
+    assert.equal((await fetch(`${base}/api/archive/profile-image?year=2009&id=r1`)).status, 400, "the on-demand endpoint validates the season year");
+    // The sanitized response did not mutate the cached source database.
+    const splitAgain = await (await fetch(`${base}/api/archive/season?year=2024`)).json();
+    assert.equal(JSON.stringify(splitAgain).includes(PROFILE_IMAGE_DATA_URL), false, "subsequent season payloads remain stripped");
+    const riderImageAgain = await (await fetch(`${base}/api/archive/profile-image?year=2024&id=r1`)).json();
+    assert.equal(riderImageAgain.profileImage, PROFILE_IMAGE_DATA_URL, "the cached season still retains the image for on-demand retrieval");
     const diagnosticsResponse = await fetch(`${base}/api/archive/diagnostics?year=2024`);
     assert.equal(diagnosticsResponse.status, 200);
     const diagnostics = await diagnosticsResponse.json();
